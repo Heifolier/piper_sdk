@@ -1,0 +1,44 @@
+# PiPER 手眼标定求解配置（calib-dev 作用域）
+# 所有平移内部统一用米；samples.json 中机器人原始位姿默认 mm / deg（见 solver 段）。
+
+board:
+  cols: 10          # 内角点列数
+  rows: 7           # 内角点行数
+  square_m: 0.030   # 方格边长（米）
+
+solver:
+  # RPY(度) -> 旋转矩阵约定，务必与 robot-dev / PiPER SDK 的结论一致：
+  #   zyx = Rz(rz) @ Ry(ry) @ Rx(rx)  即 roll-pitch-yaw（默认）
+  #   xyz = Rx(rx) @ Ry(ry) @ Rz(rz)
+  rpy_convention: zyx
+  # samples.json 中 end_pose 若不带单位后缀，按下面单位解释
+  pose_length_unit: mm
+  pose_angle_unit: deg
+  # solvePnP 候选方法（都试，取重投影误差最小者）
+  pnp_methods: [IPPE, ITERATIVE]
+  # 参与求解的手眼算法（cv2.CALIB_HAND_EYE_*，全部合法名）：
+  #   TSAI / PARK / HORAUD / ANDREFF / DANIILIDIS
+  handeye_methods: [TSAI, PARK, HORAUD, ANDREFF, DANIILIDIS]
+  # 单样本重投影误差超过该值（px）则剔除
+  reproj_reject_px: 5.0
+  # 至少需要的有效样本数
+  min_samples: 3
+  # 角点顺序自动修复：SB 与经典法遍历方向可能差 180°，混用时按全局一致性修复
+  auto_repair_order: true
+  repair_rot_deg: 60.0    # 判定顺序异常的旋转偏差阈值（度）
+  repair_trans_mm: 20.0   # 平移 sanity 阈值（mm）；主导簇判定以旋转为主，平移仅做量级检查
+
+validation:
+  holdout_stride: 5   # 默认每隔 5 个样本取 1 个作验证集
+  holdout_ids: []     # 显式验证样本 id/seq 列表；非空时优先于 stride
+
+thresholds:
+  # 求解一致性阈值（best_method 需同时满足；单位 mm / deg）
+  consistency_trans_std_mm: 3.0
+  consistency_rot_std_deg: 0.5
+  # 留出验证阈值（验证集 B_T_G 相对训练集均值的误差）
+  holdout_trans_err_mm: 5.0
+  holdout_rot_err_deg: 1.0
+
+output:
+  results_dir: results   # 默认输出目录（相对 session 根：<session>/results）

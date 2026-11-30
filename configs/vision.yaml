@@ -1,0 +1,88 @@
+# PiPER 手眼标定之后 · RGB-D 视觉链路参数（rgbd-vision 作用域）
+# 运行侧参数真源；改这里不需要改代码。所有长度单位：米；像素单位：px。
+#
+# 现场布局：桌面铺 10x7 内角点棋盘（方格 30mm），纸箱压在棋盘左侧（箱底即棋盘），
+# 卫生纸（绿色/白色包装）放在棋盘右侧。相机装在腕部，俯视桌面。
+
+board:
+  # 标定板几何（与 docs/CONTRACT.md 一致：10 列 x 7 行内角点，格长 30mm）
+  cols: 10
+  rows: 7
+  square_m: 0.030
+  # 遮挡场景下的先验引导角点检测（初值 -> cornerSubPix -> RANSAC PnP）
+  corner_window: 11         # cornerSubPix 搜索窗（像素；先验误差近距离可达 ~8px）
+  max_shift_px: 10.0        # 精化位移超过该值即丢弃（初值不可信）
+  min_contrast: 15.0        # 黑白对角反差阈值，排除箱壁/包装印刷图案假角点
+  ransac_px: 2.0            # PnP RANSAC 重投影内点阈值（像素）
+  min_corners: 8            # 至少多少可见内角点才算成功
+  refine_passes: 2          # 先验引导检测迭代次数（用上次结果做下次初值，抗先验误差）
+  min_score: 0.25           # 置信度低于该值视为检测失败
+  use_prior: true           # 整板检测失败时是否用「标定会话反算的基座系棋盘先验」
+  # 先验来源：标定采集（2026-11-26）时棋盘固定不动，36 帧一致性 ~3.5mm。
+  # 若演示前挪动过棋盘，请提供整板可见的视角或更新该会话。
+  prior_session: data/sessions/session_20261126_1750
+
+tissue:
+  # 卫生纸包装颜色分割（HSV：绿色主色 + 白色高光）
+  # 实测（2026-11-26）：卫生纸包装 H≈47、S≈96、V≥144；纸箱棕色 H≤36、V≤85。
+  # 因此用「偏绿 + 高饱和 + 高亮度」三者同时约束，避免把纸箱/木色物体误判成卫生纸。
+  hsv_h_min: 28             # OpenCV H 范围 0~180
+  hsv_h_max: 100
+  s_min: 70
+  v_min: 120
+  morph_kernel: 7           # 开/闭运算核（像素，自动取奇数）
+  min_area_px: 1200
+  max_area_frac: 0.45       # 超过全图 45% 视为误检
+  top_quantile: 0.25        # 顶抓点：mask 内深度最小（最高）的该比例像素
+  min_valid_depth_frac: 0.25 # mask 内有效深度占比下限
+  min_score: 0.30
+
+grasp:
+  approach: top             # 顶抓
+  z_offset_m: 0.0           # 顶抓点沿基座 z 的附加偏移（预留）
+  use_current_rpy: true     # 建议 RPY 沿用当前末端姿态（顶抓具体朝向下游决定）
+  fixed_rpy_deg: [-180.0, 0.0, -90.0]  # use_current_rpy=false 时的固定顶抓 RPY（ZYX）
+
+box:
+  # 箱体顶部高度：用于抓取放置时判断箱壁是否高于 80mm（避免垂直下探撞箱壁）
+  min_height_mm: 10.0       # 高于桌面多少 mm 视为「箱体区域」（排除桌面/棋盘）
+  max_height_mm: 400.0
+  min_area_px: 2500
+  exclude_bottom_rows: 70   # 图像底部 -> 腕部夹爪前景，排除
+  min_mean_depth_mm: 150.0  # 连通域平均深度下限（排除贴相机的前景）
+  tissue_dilate_px: 21      # 排除卫生纸分割区域
+  top_percentile: 98.0      # 箱顶高度取箱体点云 z 的该百分位
+  min_score: 0.2
+
+object:
+  # 通用可抓取目标（2026-11-26 现场：灰黑色泡沫方块，约 90x90x80mm，放在白桌面上）
+  name: foam_block
+  s_max: 70                # 低饱和（灰/黑）
+  v_min: 35
+  v_max: 165               # 白桌面 V≈180 被排除
+  morph_kernel: 7
+  min_area_px: 700
+  max_area_frac: 0.25
+  min_height_mm: 12.0      # 顶面高出版面：排除阴影/桌面
+  max_height_mm: 180.0
+  max_aspect: 2.6
+  min_width_mm: 25.0
+  exclude_bottom_rows: 90  # 底部腕部夹爪前景
+  min_mean_depth_mm: 140.0
+  box_exclude_dilate_px: 15
+  min_score: 0.25
+
+box_target:
+  # 目标容器：棕色瓦楞纸箱（箱口敞开，内壁约 150mm 高）
+  h_min: 8
+  h_max: 32
+  s_min: 35
+  v_min: 35
+  v_max: 140
+  morph_kernel: 9
+  min_area_px: 6000
+  min_height_mm: 40.0       # 箱壁高下限；看不到箱沿时判为无效纸箱
+  top_band_mm: 15.0
+  wall_thickness_mm: 12.0
+  assumed_depth_m: 0.20     # 箱体被图像边缘截断/低视角时假设的箱深
+  min_score: 0.2

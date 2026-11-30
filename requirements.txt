@@ -1,0 +1,19 @@
+# 运行时依赖（远程机器人主机 192.168.20.66 已具备，勿随意升级系统包）
+#
+# 版本以远程实测为准（2026-11-26）：
+#   python3 3.10.12 (系统解释器 /usr/bin/python3)
+#   cv2 4.5.4（apt python3-opencv，含 contrib：findChessboardCornersSB / calibrateHandEye）
+#   numpy 1.26.4, scipy 1.15.3, PyYAML 6.0.3
+#   piper-sdk 0.7.0a1（源码 /home/mio/piper_sdk）
+#
+# 因此正常情况下无需 pip install。若换新主机，用：
+#   sudo apt install python3-opencv python3-numpy python3-scipy python3-yaml
+#   pip3 install piper-sdk
+numpy>=1.24
+scipy>=1.10
+PyYAML>=6.0
+
+# 相机：OrbbecSDK v1.10.37 只提供 C/C++ 接口，本项目用 native/orbbec_bridge.cpp 桥接
+# 编译需要：g++ (>=11), libopencv-dev (cv::imencode), OrbbecSDK v1.10.37
+
+# 机械臂：piper-sdk（CAN 只读反馈，不发送运动指令）

@@ -1,0 +1,106 @@
+# =============================================================================
+# PiPER 机械臂驱动配置（drivers/piper_robot.py）
+# 现场事实（2026-11-26 实测，固件 S-V1.9-1）
+#
+# 顶层 can / poll_hz / history_s 与收集端 configs/collect.yaml 的 robot 段一致，
+# 可直接作为 PiperRobot(can=..., poll_hz=...) 的取值来源。
+# =============================================================================
+
+can: can0            # 左臂：装腕部相机 + 夹爪（本项目唯一接入的臂）
+poll_hz: 200.0       # 后台只读采样线程轮询频率；机械臂反馈本身约 200 Hz
+history_s: 10.0      # 样本历史缓冲（samples_since()/is_steady() 使用）
+
+can_bus:
+  interface: socketcan
+  bitrate: 1000000   # can0: UP, ERROR-ACTIVE, gs_usb 适配器（1d50:606f）
+  left_arm: can0
+  # 右臂：无相机、无夹爪（夹爪 angle=0, effort=0, status_code=0），本项目不接入、不连接
+  right_arm: can1    # 仅记录，驱动默认不碰
+
+# -----------------------------------------------------------------------------
+# 单位换算（SDK 原始整数 -> 物理单位；驱动内部已转换，上层拿到即物理单位）
+# -----------------------------------------------------------------------------
+units:
+  joints_deg: "GetArmJointMsgs().joint_state.joint_1..6  raw × 0.001 → deg"
+  pose_xyz_mm: "GetArmEndPoseMsgs().end_pose.X/Y/Z_axis  raw × 0.001 → mm"
+  pose_rpy_deg: "GetArmEndPoseMsgs().end_pose.RX/RY/RZ_axis  raw × 0.001 → deg"
+  gripper_mm: "GetArmGripperMsgs().gripper_state.grippers_angle  raw × 0.001 → mm"
+  # 实测佐证：位姿反馈 XYZ 按 0.001 mm 缩放后到基座约 168 mm（PiPER 臂展约 600 mm），
+  # 量级合理；若按 0.01 mm 解释则达 1.6 m，远超臂展，故 0.001 mm 可确认。
+  status_codes: "ctrl_mode/arm_status/motion_status 为 SDK 原始枚举值（不缩放）"
+
+# -----------------------------------------------------------------------------
+# 坐标 / 姿态约定
+# -----------------------------------------------------------------------------
+frames:
+  # 位姿反馈为机械臂基座(base)到末端法兰(TCP)的变换：^base T_ee
+  pose_frame: "base -> end-effector(TCP)"
+  # RPY 为 ZYX 内旋欧拉角（R = Rz(yaw)·Ry(pitch)·Rx(roll)），与
+  # piper_fk.CalFK 的欧拉分解、SDK utils/tf.py 的 'sxyz' 形式一致。
+  rpy_convention: "ZYX intrinsic Euler, R = Rz(rz)·Ry(ry)·Rx(rx); angles in deg"
+  # 机型 = PiPER X。正解用厂商 piper_x URDF（drivers/_piper_x_kin.py），
+  # 不要用 piper_sdk.kinematics.piper_fk —— 那是 PiPER H 的 DH 模型，本机型会差 ~44mm/127°。
+  model: "PiPER X"
+  fk:
+    module: "drivers._piper_x_kin.piper_x_fk"
+    urdf: "agilexrobotics/agx_arm_urdf → piper_x/urdf/piper_x_description.urdf"
+    zero_pose_mm_deg: [96.638, 0.0, 216.805, -85.01, 0.0, -90.0]
+  sdk_fk_note: "piper_sdk 0.7.0a1 的 piper_fk 为 piper_h(piper_h 零位 RPY=(0,85,0))，机型不符，禁用"
+  # 末端位姿反馈的 XYZ 与 Z/RX 与 RY/RZ 分布在 0x2A2/0x2A3/0x2A4 三帧上，
+  # SDK 取最近值拼接，样本内部各分量最多相差约 1 个反馈周期（200 Hz ≈ 5 ms）。
+  pose_staleness_ms: 5.0
+
+# -----------------------------------------------------------------------------
+# is_steady() 阈值（静止判定，供采集端筛关键帧）
+# 实测静态噪声：连续 40 s @50 Hz，关节角 / 末端位姿 / 电机 pos 全部逐位冻结
+# （唯一值 = 1，σ = 0），即噪声下限就是量化步长（0.001° / 0.001 mm）；因此阈值
+# 不需要为噪声放大，主要留给人工拖拽后的微小残余运动。
+# -----------------------------------------------------------------------------
+is_steady:
+  window_s: 0.3          # 判定窗口
+  joint_tol_deg: 0.15    # 关节角峰峰值容差（0.001° 量化，约 150 个 LSB）
+  pose_tol_mm: 0.5       # 末端位置峰峰值容差
+  pose_tol_deg: 0.2      # 末端姿态峰峰值容差
+  basis: "max-min（峰峰值）/window_s，对单点跳变更稳健"
+
+# -----------------------------------------------------------------------------
+# 安全约束（硬性）
+# -----------------------------------------------------------------------------
+read_only:
+  # 驱动仅调用 ConnectPort(piper_init=False) 与 Get*()；绝不调用以下写接口：
+  forbidden_calls:
+    - EnablePiper
+    - MotionCtrl_1
+    - MotionCtrl_2
+    - JointCtrl
+    - MoveJ
+    - MoveP
+    - MoveL
+    - MoveC
+    - GripperCtrl
+    - ResetPiper
+    - SetJointZero
+  # ConnectPort(piper_init=False) 跳过 SDK 默认的 3 条查询握手帧，
+  # 实测连接期间 can0 TX 帧增量 = 0，即本驱动一帧都不发送（反馈来自机械臂主动广播）。
+  connect_handshake: "ConnectPort(piper_init=False)：零 TX（实测 can0 tx_packets 增量 0）"
+
+# -----------------------------------------------------------------------------
+# 机型判定与 FK 交叉校验结论（2026-11-26 实测，已闭环）
+# -----------------------------------------------------------------------------
+# 关节反馈 j = [3.379, -0.634, 1.169, 34.399, -7.298, 7.497] deg 时的实测位姿反馈：
+#   (81.990, 9.329, 146.891) mm, RPY = (-120.195, 10.133, -84.057) deg
+# piper_x URDF 正解： (81.770, 9.282, 147.022) mm, RPY = (-120.196, 10.132, -84.059) deg
+#   → 误差 0.24 mm / 0.01 deg（另一只臂同样 0.25 mm / 0.001 deg）
+# piper_sdk piper_h DH 正解：(55.00, -3.30, 216.43) mm, RPY=(74.69, 46.53, 77.95) deg
+#   → 误差 RMS 43.7 mm / 127.1 deg（与另一只臂同样量级）
+# 结论：
+#   1) 末端位姿反馈与关节反馈是同一套 piper_x 运动学的产物，**两路都可信、都在实时更新**；
+#   2) 之前看似的"不一致"完全来自 SDK 自带 piper_fk 用了 piper_h 模型；
+#   3) 标定直接用位姿反馈作为 ^base T_ee 即可，无需 0x150 复位，也无需改用 FK(joints)；
+#   4) 位姿反馈与 piper_x URDF 正解之间剩下 ~0.2mm 常数偏移（固件 DH 与公开 URDF 参数
+#      舍入差异），是基座系左乘的常数变换，在 AX=XB 中会自然消去，不影响 E_T_C。
+fk_cross_check:
+  primary: "drivers._piper_x_kin.piper_x_fk（piper_x URDF）"
+  warn_rms_mm: 2.0
+  warn_rot_deg: 2.0
+  reference_expected: "RMS ≈ 0.2 mm / 0.01 deg"

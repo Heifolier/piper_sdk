@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 编译产物
+native/build/
+*.o
+*.so
+
+# 运行时产物（不入库）
+debug/
+data/sessions/
+*.log
+Log/
+
+# 系统
+.DS_Store
+.idea/
+.vscode/

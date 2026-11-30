@@ -1,0 +1,18 @@
+# 机械臂身份与台账（换臂/复用第一站改这里）
+#
+# 一台臂一套标定：手眼、工具偏移、两个示教点都跟臂走。
+# 换到另一台"完全一样"的臂（比如右臂）时：
+#   1) 改下面的 can 与 allowed_can（robot_control.yaml 同步改）；
+#   2) 重新跑手眼标定 + 工具偏移 + 两个示教点；
+#   3) 新结果覆盖 configs/results 下的标定文件（建议先备份旧臂结果）。
+
+arm:
+  name: left            # 台账名（left / right / 第二台...）
+  can: can0             # 控制用 CAN 接口（右臂是 can1）
+  model: PiPER X        # 6 自由度
+  gripper_max_open_mm: 69.3
+  note: >
+    当前结果属于这台左臂。换臂后必须重新标定：
+    - results/handeye.yaml      （相机→法兰）
+    - configs/tool_offset.yaml  （法兰→夹爪中心）
+    - configs/servo_points.yaml （抓取位 / 放置位）

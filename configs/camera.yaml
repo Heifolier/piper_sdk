@@ -1,0 +1,72 @@
+# PiPER 手眼标定 · 相机配置（camera-dev 作用域）
+# 硬件：Orbbec DaBai DC1（USB 2bc5:0657 Depth Sensor / 2bc5:0557 Dabai DC1）
+# 以下内参为 2026-11-26 在机器人主机（机器人主机，用户 mio）真机实测留档。
+#
+# !! 重要：本文件是「留档 + 默认参数」，不是运行时唯一真源。
+#    标定/采集运行时 drivers/orbbec_camera.py 会在 start() 时重新从设备读取内参
+#    （CameraIntrinsics，含 distortion_model 与畸变系数），并以设备返回值覆盖此处数值。
+#    相机/固件/分辨率变化后必须重新跑 `python3 -m drivers.orbbec_camera --check` 更新本文件。
+
+camera:
+  # 默认取流参数（与 CONTRACT.md 一致）
+  width: 640
+  height: 480
+  fps: 30
+
+  # 设备信息（OrbbecSDK v1.10.37 实测）
+  model: DaBai DC1
+  serial: CC1V86200NT
+  firmware: RD1001
+  vendor_id: 0x2bc5
+  product_id: 0x0657
+  connection: USB2.0
+
+  # 取流链路：C++ 桥接子进程（OrbbecSDK v1 无 Python 绑定）
+  bridge: native/build/orbbec_bridge      # 相对工程根目录
+  source_format: RGB                      # SDK 实际输出像素格式（桥接内部转 BGR 后编码 JPEG）
+  payload: jpeg                           # 桥接 stdout 传给 Python 的帧编码
+  jpeg_quality: 95
+
+  # 实测内参（640x480，OrbbecSDK getIntrinsic()/getDistortion() 原值，未做任何换算）
+  intrinsics:
+    width: 640
+    height: 480
+    fx: 486.641876
+    fy: 486.641876
+    cx: 317.421661
+    cy: 211.496857
+    distortion_model: Brown Conrady      # SDK v1.10.37 未暴露枚举，按 SDK 文档 + 系数非零判定
+    k1: 0.072196357
+    k2: -0.0979856849
+    p1: -9.0722242e-05
+    p2: 0.000425227074
+    k3: 0.0
+
+  # 实测性能与时间戳特性（2026-11-26，load average ≈ 8）
+  measured:
+    date: "2026-11-26"
+    steady_fps: 29.91                    # 按 host_ns 跨度统计
+    frame_interval_ms: {min: 31.5, mean: 33.45, max: 36.0}
+    capture_to_consume_latency_ms: {mean: 1.95, max: 4.82}   # 无累积漂移
+    host_ns_monotonic: true
+    dev_ts_us_note: >-                   # 只能留档，不能用于对齐
+      SDK timeStampUs 名义为微秒，但实测每帧增量约 5.0e5（比 33.4ms 帧间隔快约 15 倍），
+      且不同会话起始值不定、曾观察到整段冻结不变；跨传感器时间对齐一律使用 host_ns。
+
+  # 可用分辨率（实测设备支持的 Color 视频 profile）
+  available_profiles:
+    - {width: 640, height: 480, fps: [5, 10, 15, 20, 30], formats: [MJPG, YUYV, RGB, BGRA]}
+    - {width: 1280, height: 720, fps: [5, 10, 15, 20, 30], formats: [MJPG, YUYV, RGB, BGRA]}
+  # 说明：640x480 的 MJPG 最高只有 20 fps；30 fps 需要 YUYV/RGB/BGRA。
+  #       桥接按 prefer 顺序 RGB > BGR > BGRA > RGBA > YUYV > UYVY > MJPG 自动选格式。
+
+sdk:
+  root: /home/mio/orbbec_v1/sdk/OrbbecSDK_v1.10.37
+  include: SDK/include
+  lib: SDK/lib
+  library: libOrbbecSDK.so
+  runtime_env: "LD_LIBRARY_PATH=<root>/SDK/lib"   # drivers 会自动注入，一般无需手工设置
+
+build:
+  command: bash native/build.sh          # 远程编译，产物 native/build/orbbec_bridge
+  requires: [g++, libopencv-dev, OpenCV >= 4.5]   # OpenCV 仅用于 JPEG 编解码

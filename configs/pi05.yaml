@@ -1,0 +1,51 @@
+# π0.5 机器人桥接配置（观测构造 / 动作解码 / 执行）
+#
+# 现场事实：左臂 PiPER X (can0) + 腕部 DaBai DC1 (640x480 RGB-D)，RTX 5070 12GB，
+# openpi policy server 监听 0.0.0.0:8000（pi05_droid, PyTorch cu128，热推理 134ms）。
+
+server:
+  host: 127.0.0.1
+  port: 8000
+  # openpi client 默认 20s keepalive；首次推理要 JIT 编译 6.5s，会阻塞服务端事件循环，
+  # 必须关闭 ping 超时，否则报 "keepalive ping failed"。
+  ping_interval: null
+  close_timeout_s: 180
+  connect_retries: 3
+
+# 观测/动作 schema：
+#   droid —— 对齐当前 pi05_droid checkpoint（DROID 8 维动作），用于验证管线通
+#   piper —— 为 PiPER 微调定义的原生 7 维（6 关节增量 + 夹爪），等 pi05_piper 权重
+schema: droid
+
+observation:
+  image_size: 224            # openpi 输入 224x224
+  wrist_key: observation/wrist_image_left   # droid schema 字段名
+  state_key: observation/joint_position
+  gripper_key: observation/gripper_position
+  # piper schema 字段名（自定义 config 用）
+  piper_keys:
+    image: observation/wrist_image
+    state: observation/state
+  # 关节角单位：微调时统一用 rad
+  joint_unit: rad
+  prompt: "put the block into the box"
+
+action:
+  # droid: 8 维 = [dx,dy,dz, drx,dry,drz, gripper, pad]
+  # piper: 7 维 = [dq1..dq6, gripper]
+  delta_trans_scale_mm: 10.0    # 归一化动作 1.0 -> 10mm
+  delta_rot_scale_deg: 10.0     # 1.0 -> 10°
+  delta_joint_scale_deg: 5.0    # 1.0 -> 5°（piper schema）
+  gripper_max_mm: 69.3          # 实测夹爪最大开口
+  open_loop_horizon: 8          # 每次推理执行前 8 步（推理 7.5Hz，执行建议 10Hz）
+  exec_hz: 10.0
+  clamp_action: 5.0             # 原始动作量级健全性上限（正常 [-1,1]；仅防离谱值）
+
+safety:
+  # 执行层额外限制（robot/control.py 内还有一层硬限制：单步 30mm/5°、速度 ≤30%）
+  speed_percent: 8
+  max_delta_mm: 20.0
+  max_delta_deg: 5.0
+  gripper_effort: 700
+  require_steady_before_infer: true
+  steady_window_s: 0.3

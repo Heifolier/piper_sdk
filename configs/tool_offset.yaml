@@ -1,0 +1,12 @@
+tool_offset_end_mm:
+- -22.302823961899353
+- 33.156680181454504
+- 109.166944194851
+tool_offset_norm_mm: 116.25060473895368
+grasp_rpy_deg:
+- -149.3
+- -2.2
+- -93.3
+calibrated_at: '2026-11-26T19:00:00+08:00'
+object_mode: vision
+note: 由一次成功自动抓取反馈修正（首次尝试需 -15mm 基座X 补偿）。P_flange = P_grasp - R_BE @ t_E
