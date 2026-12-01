@@ -116,10 +116,11 @@ def main() -> int:
     ap.add_argument("--camera", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--duration", type=float, default=0.0, help="0=手动结束")
-    ap.add_argument("--zero-g-leader", dest="zero_g", action="store_true", default=True,
-                    help="给示教臂(can1)做 MIT 重力补偿（默认开；需关闭该臂示教开关）")
+    ap.add_argument("--zero-g-leader", dest="zero_g", action="store_true", default=False,
+                    help="实验特性：给示教臂(can1)做 MIT 重力补偿（默认关闭；"
+                         "需关闭该臂示教开关且全程承托，失效时臂会阻尼下降）")
     ap.add_argument("--no-zero-g", dest="zero_g", action="store_false",
-                    help="不对示教臂做重力补偿（保持示教模式拖动）")
+                    help="不对示教臂做重力补偿（默认，保持示教模式拖动）")
     args = ap.parse_args()
     if args.oneclick:
         args.home_left = True
