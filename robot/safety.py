@@ -59,8 +59,8 @@ def state_pose(state: StateLike) -> Pose:
 class GripperLimits:
     """夹爪限位（mm / 0.001N·m）。"""
 
-    max_open_mm: float = 70.0
-    open_mm: float = 70.0
+    max_open_mm: float = 102.0
+    open_mm: float = 100.0
     half_mm: float = 35.0
     close_mm: float = 0.0
     effort: int = 500
@@ -125,7 +125,7 @@ class SafetyLimits:
         joints = tuple((float(lo), float(hi))
                        for lo, hi in lim.get("joint_limits_deg", []))
         gripper = GripperLimits(
-            max_open_mm=float(g.get("max_open_mm", 70.0)),
+            max_open_mm=float(g.get("max_open_mm", 102.0)),
             open_mm=float(g.get("open_mm", 70.0)),
             half_mm=float(g.get("half_mm", 35.0)),
             close_mm=float(g.get("close_mm", 0.0)),
@@ -193,8 +193,8 @@ class SafetyLimits:
             raise MotionSafetyError(f"send_hz 必须在 (0, {self.max_send_hz}] 内")
         if self.tol_pos_mm <= 0 or self.tol_rot_deg <= 0:
             raise MotionSafetyError("到位阈值必须为正")
-        if not (0.0 < self.gripper.max_open_mm <= 100.0):
-            raise MotionSafetyError("gripper.max_open_mm 必须在 (0, 100] 内")
+        if not (0.0 < self.gripper.max_open_mm <= 110.0):
+            raise MotionSafetyError("gripper.max_open_mm 必须在 (0, 110] 内")
         if not (0 <= self.gripper.effort <= self.gripper.max_effort <= 5000):
             raise MotionSafetyError("夹爪力矩必须 0 ≤ effort ≤ max_effort ≤ 5000")
 

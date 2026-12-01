@@ -36,7 +36,7 @@ action:
   delta_trans_scale_mm: 10.0    # 归一化动作 1.0 -> 10mm
   delta_rot_scale_deg: 10.0     # 1.0 -> 10°
   delta_joint_scale_deg: 5.0    # 1.0 -> 5°（piper schema）
-  gripper_max_mm: 69.3          # 实测夹爪最大开口
+  gripper_max_mm: 100.0         # 实测夹爪最大开口（101.4mm）
   open_loop_horizon: 8          # 每次推理执行前 8 步（推理 7.5Hz，执行建议 10Hz）
   exec_hz: 10.0
   clamp_action: 5.0             # 原始动作量级健全性上限（正常 [-1,1]；仅防离谱值）

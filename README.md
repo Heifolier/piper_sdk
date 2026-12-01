@@ -17,6 +17,9 @@ cd /home/mio/handeye_calibration
 # 只读安全检查（不动机械臂）
 python3 scripts/robot_check.py
 
+# 双臂实时示教采集（拖动右臂，左臂跟随并录数据）
+bash scripts/teleop_collect.sh
+
 # 两点抓放（真机执行；--dry-run 只规划不运动）
 python3 scripts/servo_two_point.py --dry-run
 python3 scripts/servo_two_point.py --execute --i-understand --record
@@ -36,7 +39,8 @@ python3 scripts/servo_two_point.py --execute --i-understand --record
 | 视觉抓取（可选） | `scripts/auto_grasp.py` | RGB-D 定位方块后自动抓取，含 3 次微调重试 |
 | π0.5 / VLA 桥接（可选） | `scripts/pi05_runner.py` | 观测→策略推理→安全执行（需策略服务） |
 | 抖动/平滑度诊断 | `tools/` | 200Hz 采样 + 停顿/加速度统计 |
-| **一臂示教另一臂** | `tools/teach_replay.py` | 拖动示教录制（关节+手柄）→ 在另一台同构臂上回放 |
+| **双臂实时示教采集** | `scripts/teleop_collect.sh` | ★ 一键：左臂回零 → 跟随右臂 → 分集存数据（[文档](docs/TELEOP_COLLECT.md)） |
+| 一臂示教另一臂（离线） | `tools/teach_replay.py` | 录制关节轨迹 → 在另一台同构臂上回放 |
 
 ---
 

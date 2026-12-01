@@ -662,7 +662,9 @@ def move_joint_trajectory(arm: Any, samples: Sequence[Any], *,
     clock = {"t": 0.0, "last": time.monotonic()}
     idx = {"i": 0}
     gripper_state = {"open": None}
-    grip_thr = float((arm._cfg.get("teach_replay", {}) or {}).get("grip_close_mm", 20.0))
+    _tr = (arm._cfg.get("teach_replay")
+           or (arm._cfg.get("motion") or {}).get("teach_replay") or {})
+    grip_thr = float(_tr.get("grip_close_mm", 20.0))
 
     def _sample_at(t: float):
         while idx["i"] < len(pts) - 2 and pts[idx["i"] + 1]["t"] <= t:
@@ -691,7 +693,7 @@ def move_joint_trajectory(arm: Any, samples: Sequence[Any], *,
             if gripper_state["open"] != want_open:
                 gripper_state["open"] = want_open
                 try:
-                    arm.gripper(65.0 if want_open else 0.0, effort=700)
+                    arm.gripper(100.0 if want_open else 0.0, effort=700)
                 except Exception:  # noqa: BLE001
                     pass
         return q

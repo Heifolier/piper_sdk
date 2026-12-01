@@ -95,9 +95,9 @@ guard:
 # 夹爪（V2 接口，单位 0.001mm；实测 max_range_config=100）
 # -----------------------------------------------------------------------------
 gripper:
-  max_open_mm: 70.0         # 现场为小夹爪，按 70mm 保守；固件配置行程 100mm
-  open_mm: 70.0             # “全开”
-  half_mm: 35.0             # “半开”
+  max_open_mm: 102.0        # 实测机械量程 101.4mm（手动全开反馈），固件行程 100mm
+  open_mm: 100.0            # “全开”
+  half_mm: 50.0             # “半开”
   close_mm: 0.0             # “全闭”
   effort: 500               # 0.001 N·m → 0.5 N·m（空载测试足够，避免夹伤/憋死）
   max_effort: 2000          # 上限 2 N·m
@@ -138,6 +138,19 @@ motion:
     max_step_mm_servo: 380.0  # 安全层对应硬上限（≤400mm）
     max_step_deg_servo: 90.0  # 单次目标最大姿态变化硬上限（≤120°）
     max_step_deg: 90.0       # 单次目标最大姿态变化（位置伺服专用）
+  # 实时镜像示教（tools/teleop_mirror.py）：拖动 leader，follower 实时跟随
+  teleop:
+    max_joint_vel_deg_s: 150.0  # follower 关节限速（超过则截断，宁可落后不突跳）
+    # 夹爪映射（比例模式）：
+    handle_max_mm: 102.0        # 手柄满行程（实测最大读数 101~103mm）
+    gripper_max_mm: 100.0       # 真夹爪满开口（实测量程 101.4mm）
+    gripper_slew_mm_s: 250.0    # 夹爪开合速度上限
+    gripper_send_hz: 20.0       # 夹爪指令下发频率
+    # 阈值模式（--gripper-mode threshold）用：
+    gripper_close_mm: 20.0
+    gripper_open_mm: 30.0
+    sample_hz: 200.0            # 数据采样率
+
   # 示教录制/跨臂回放（tools/teach_replay.py）
   teach_replay:
     grip_close_mm: 20.0     # 手柄握合量低于该值→回放时夹爪闭合；高于→张开

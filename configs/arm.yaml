@@ -10,7 +10,7 @@ arm:
   name: left            # 台账名（left / right / 第二台...）
   can: can0             # 控制用 CAN 接口（右臂是 can1）
   model: PiPER X        # 6 自由度
-  gripper_max_open_mm: 69.3
+  gripper_max_open_mm: 101.4
   note: >
     当前结果属于这台左臂。换臂后必须重新标定：
     - results/handeye.yaml      （相机→法兰）
