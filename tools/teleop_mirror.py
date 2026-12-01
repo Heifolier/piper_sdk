@@ -23,6 +23,7 @@ import argparse
 import hashlib
 import json
 import os
+import signal
 import socket
 import sys
 import threading
@@ -128,6 +129,12 @@ def main() -> int:
     from piper_sdk import C_PiperInterface_V2
 
     from robot import PiperCommander
+
+    # SIGTERM 也走优雅退出（后台 nohup 启动时 SIGINT 可能被忽略），
+    # 保证 meta.json / report.json 正常落盘。
+    def _term(_sig, _frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
 
     # 检测同事的 3D 控制台是否在运行（它读 can0/can1；只观察/急停可以，别点使能）
     try:
