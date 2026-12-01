@@ -138,6 +138,10 @@ motion:
     max_step_mm_servo: 380.0  # 安全层对应硬上限（≤400mm）
     max_step_deg_servo: 90.0  # 单次目标最大姿态变化硬上限（≤120°）
     max_step_deg: 90.0       # 单次目标最大姿态变化（位置伺服专用）
+  # 示教录制/跨臂回放（tools/teach_replay.py）
+  teach_replay:
+    grip_close_mm: 20.0     # 手柄握合量低于该值→回放时夹爪闭合；高于→张开
+
   # 连续轨迹规划（robot/trajectory.py）
   plan:
     blend_mm: 25.0          # 圆角半径（过弯平滑度 vs 偏离原路径）

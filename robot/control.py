@@ -504,6 +504,16 @@ class PiperCommander:
         return _impl(self, waypoints, speed_percent=speed_percent, blend_mm=blend_mm,
                      v_max_mm_s=v_max_mm_s, timeout_s=timeout_s)
 
+    def move_joint_trajectory(self, samples: Sequence[Any], *,
+                              speed_scale: float = 0.5,
+                              speed_percent: Optional[int] = None,
+                              timeout_s: Optional[float] = None) -> dict[str, Any]:
+        """**关节示教回放**：把录制的关节序列按时间连续下发（100Hz 流式 JointCtrl）。"""
+        from robot.smooth import move_joint_trajectory as _impl
+
+        return _impl(self, samples, speed_scale=speed_scale,
+                     speed_percent=speed_percent, timeout_s=timeout_s)
+
     def move_joints_servo(self, joints_deg: Sequence[float],
                           speed_percent: Optional[int] = None,
                           timeout_s: Optional[float] = None) -> dict[str, Any]:

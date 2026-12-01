@@ -330,6 +330,7 @@ def move_pose_smooth(arm: Any, target: Sequence[float], *,
 
 __all__ = ["motion_mode", "smooth_enabled", "smooth_config", "validate_path", "move_pose_smooth",
            "servo_config", "move_pose_servo", "move_joints_servo", "move_trajectory",
+           "move_joint_trajectory",
            "_SMOOTH_DEFAULTS"]
 
 # --------------------------------------------------------------------------- #
@@ -590,4 +591,146 @@ def move_trajectory(arm: Any, waypoints: Sequence[Any], *,
         "final_error_mm": round(dp_end, 3),
         "final_error_deg": round(dr_end, 3),
     })
+    return result
+
+# --------------------------------------------------------------------------- #
+# 关节空间轨迹流（示教回放用）：把录制的关节序列按时间连续下发
+# --------------------------------------------------------------------------- #
+def move_joint_trajectory(arm: Any, samples: Sequence[Any], *,
+                          speed_scale: float = 0.5,
+                          speed_percent: Optional[int] = None,
+                          timeout_s: Optional[float] = None) -> dict[str, Any]:
+    """按录制的关节序列连续回放（100Hz 流式下发 JointCtrl）。
+
+    ``samples``：``[{"t": 秒, "q": [6 个关节角 deg], "g": 夹爪 mm(可选)}]``，
+    时间戳需单调递增。``speed_scale`` 为回放速度倍率（0.5 = 半速）。
+
+    安全：逐点校验关节软限位；每次下发的单关节增量不超过 5°；执行中监控
+    ``arm_status``；异常走 ``_abort`` 回待机。
+    """
+    from dataclasses import replace
+
+    pts = []
+    for smp in samples:
+        q = [float(v) for v in smp["q"]]
+        if len(q) != 6:
+            raise MotionSafetyError("关节样本需要 6 个值")
+        pts.append({"t": float(smp.get("t", len(pts))), "q": q,
+                    "g": (None if smp.get("g") is None else float(smp["g"]))})
+    if len(pts) < 2:
+        raise MotionSafetyError("关节样本太少（至少 2 个）")
+    t0 = pts[0]["t"]
+    for smp in pts:
+        smp["t"] -= t0
+    # 关节限位校验
+    limits = arm.safety.joint_limits_deg
+    tol = float(getattr(arm.safety, "joint_limit_tol_deg", 0.0))
+    for i, smp in enumerate(pts):
+        for k, v in enumerate(smp["q"]):
+            lo, hi = float(limits[k][0]), float(limits[k][1])
+            if not (lo - tol <= v <= hi + tol):
+                raise MotionSafetyError(
+                    f"第 {i} 个示教样本 j{k + 1}={v:.1f}° 超出软限位 [{lo}, {hi}]°；"
+                    f"两臂零位/限位可能不一致，请先核对")
+    spd = arm.safety.check_speed(speed_percent if speed_percent is not None else arm.speed)
+    st = arm._require_state()
+    arm.safety.check_state_ready(st, time.monotonic_ns(), require_can_mode=False,
+                                 require_enabled=None if arm.dry_run else True)
+    src_duration = pts[-1]["t"]
+    play_duration = src_duration / max(float(speed_scale), 1e-3)
+    result: dict[str, Any] = {
+        "mode": "joint_trajectory", "samples": len(pts),
+        "source_duration_s": round(src_duration, 2),
+        "play_duration_s": round(play_duration, 2), "speed_scale": float(speed_scale),
+    }
+    if arm.dry_run:
+        arm._log_plan(f"move_joint_trajectory -> {len(pts)} 个示教点 "
+                      f"{play_duration:.2f}s speed_scale={speed_scale}（限位校验通过）")
+        result["dry_run"] = True
+        return result
+
+    arm._require_enabled()
+    if not (st.ctrl_mode == 0x01 and st.mode_feed == 0x01):
+        arm.set_mode(0x01, spd)
+    orig = arm.safety
+    arm.safety = replace(orig, max_joint_step_deg=5.0)
+    trail = TrajectoryStream(
+        send_motionctrl=arm._send_motionctrl,
+        send_endpose=lambda _t: None,     # 不用位姿通道
+        send_hz=arm.safety.send_hz, heartbeat_s=arm._heartbeat_s,
+    )
+    clock = {"t": 0.0, "last": time.monotonic()}
+    idx = {"i": 0}
+    gripper_state = {"open": None}
+    grip_thr = float((arm._cfg.get("teach_replay", {}) or {}).get("grip_close_mm", 20.0))
+
+    def _sample_at(t: float):
+        while idx["i"] < len(pts) - 2 and pts[idx["i"] + 1]["t"] <= t:
+            idx["i"] += 1
+        a, b = pts[idx["i"]], pts[idx["i"] + 1]
+        span = b["t"] - a["t"]
+        w = 0.0 if span <= 1e-9 else min(1.0, max(0.0, (t - a["t"]) / span))
+        return [a["q"][k] + (b["q"][k] - a["q"][k]) * w for k in range(6)], w, a, b
+
+    def target_fn(_wall: float):
+        now = time.monotonic()
+        dt = max(0.0, min(0.2, now - clock["last"]))
+        clock["last"] = now
+        clock["t"] += dt * float(speed_scale)
+        if clock["t"] > src_duration:
+            return None
+        q, _w, a, b = _sample_at(clock["t"])
+        # 夹爪：取当前样本附近最近的非空值，按阈值映射开/合
+        gv = None
+        for smp in (a, b):
+            if smp["g"] is not None:
+                gv = smp["g"]
+                break
+        if gv is not None:
+            want_open = gv > grip_thr
+            if gripper_state["open"] != want_open:
+                gripper_state["open"] = want_open
+                try:
+                    arm.gripper(65.0 if want_open else 0.0, effort=700)
+                except Exception:  # noqa: BLE001
+                    pass
+        return q
+
+    # 流式下发关节目标
+    interval = 1.0 / arm.safety.send_hz
+    t_start = time.monotonic()
+    last_hb = -1e9
+    budget = float(timeout_s) if timeout_s else play_duration + 10.0
+    try:
+        nxt = time.perf_counter()
+        while True:
+            now = time.monotonic()
+            if now - t_start > budget:
+                raise MotionTimeout(f"示教回放超时（预算 {budget:.1f}s）")
+            q = target_fn(now)
+            if q is None:
+                break
+            cur = arm._require_state()
+            arm.safety.check_state_ready(cur, time.monotonic_ns(),
+                                         require_can_mode=False, require_enabled=True)
+            if now - last_hb >= arm._heartbeat_s:
+                arm._send_motionctrl(0x01, 0x01, spd)
+                last_hb = now
+            arm._send_jointctrl(q)
+            nxt += interval
+            d = nxt - time.perf_counter()
+            if d > 0:
+                time.sleep(d)
+            else:
+                nxt = time.perf_counter()
+    except (MotionSafetyError, MotionTimeout) as exc:
+        arm._abort(str(exc))
+        raise
+    finally:
+        arm.safety = orig
+        try:
+            arm._send_motionctrl(0x01, 0x01, spd)
+        except Exception:  # noqa: BLE001
+            pass
+    result["elapsed_s"] = round(time.monotonic() - t_start, 2)
     return result

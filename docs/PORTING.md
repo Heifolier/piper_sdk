@@ -169,3 +169,53 @@ python3 scripts/servo_two_point.py --execute --i-understand --record   # 真机
 2. 在 `configs/arm.yaml` 里记录日期与标定人；
 3. 若要接入上层框架（SenseNova-RoboRSI 等），见框架侧 `benchmarks/piper_real/` 的接入说明，
    只需把 `can` 与标定文件路径指向新臂即可。
+---
+
+## 10. 一台示教、另一台执行（同构型双臂，已有两只臂时）
+
+两臂同构、**并排且同向**时，关节角语义一致 → 可以"右臂拖动示教、左臂执行"。
+现役配置：右臂法兰装**示教手柄**（无夹爪）、左臂装夹爪。
+
+### 10.1 前置
+
+- 两臂各自接独立 CAN（左 can0 / 右 can1），同一台电脑；
+- 示教臂切到**拖动示教模式**（`ctrl_mode=0x02`）；
+- 两臂**不要同时运动**（一次只动一条臂）。
+
+### 10.2 录制（只读，不发任何帧）
+
+```bash
+# 右臂(can1)在示教模式下人工拖动；动起来后的数据才记录，静止 4 秒自动结束
+python3 tools/teach_replay.py record --can can1 --out teach/task1.json --duration 600 --idle-stop 4
+```
+
+- 采样 100Hz，记录 6 关节角 + 手柄握合量（手柄映射到夹爪通道）；
+- **捏合/松开手柄**可以教夹爪开合的时机（阈值 `configs/robot_control.yaml: teach_replay.grip_close_mm`）。
+
+### 10.3 预演（不动机器人）
+
+```bash
+python3 tools/teach_replay.py replay --in teach/task1.json --can can0 --speed 0.3 --dry-run
+```
+
+- 会做关节软限位校验；两臂零位微小差异导致的轻微越限会被**自动夹紧到限位内**（正常现象）；
+- 看 `play_duration_s` 与倍速是否合适。
+
+### 10.4 回放
+
+```bash
+python3 tools/teach_replay.py replay --in teach/task1.json --can can0 \
+  --speed 0.3 --execute --i-understand
+```
+
+流程图：`使能 → 平滑对齐到示教起点 → 100Hz 连续关节轨迹回放 → 回待机`。
+
+### 10.5 注意
+
+| 项 | 说明 |
+|---|---|
+| 速度 | 人工拖动峰值可达 130°/s，回放建议 `--speed 0.25~0.4` |
+| 零位差异 | 两臂同一姿态的关节角可能差 1~3°，回放会自动夹紧到限位；需更精确时用各自标定 |
+| 工具差异 | 示教臂无夹爪/工具不同 → 只能迁移**手臂轨迹**；抓取点要在执行臂上用其自身工具偏移换算 |
+| 夹爪 | 手柄握合量映射到夹爪开/合阈值（非连续跟随），足够教"何时夹/何时放" |
+| 安全 | 回放期间清空执行臂周围；不要同时操作两臂 |

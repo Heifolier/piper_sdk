@@ -36,6 +36,7 @@ python3 scripts/servo_two_point.py --execute --i-understand --record
 | 视觉抓取（可选） | `scripts/auto_grasp.py` | RGB-D 定位方块后自动抓取，含 3 次微调重试 |
 | π0.5 / VLA 桥接（可选） | `scripts/pi05_runner.py` | 观测→策略推理→安全执行（需策略服务） |
 | 抖动/平滑度诊断 | `tools/` | 200Hz 采样 + 停顿/加速度统计 |
+| **一臂示教另一臂** | `tools/teach_replay.py` | 拖动示教录制（关节+手柄）→ 在另一台同构臂上回放 |
 
 ---
 
@@ -100,7 +101,8 @@ handeye_calibration/
 `jitter_diag.py`（多工况抖动对比）、`jitter_probe.py`（三通道真伪判定）、
 `jitter_pulse.py`（巡航段停顿统计）、`joint_servo_test.py`（关节伺服平滑性）、
 `motion_smooth_bench.py`（分段 vs 平滑 A/B）、`smooth_selftest.py`（只读自检）、
-`refine_calibration.py`（标定鲁棒性）、`rgbd_check.py`（深度对齐验证）。
+`refine_calibration.py`（标定鲁棒性）、`rgbd_check.py`（深度对齐验证）、
+`teach_replay.py`（**跨臂示教录制/回放**，见 docs/PORTING.md 第 10 节）。
 
 ---
 

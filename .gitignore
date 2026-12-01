@@ -20,3 +20,6 @@ Log/
 .DS_Store
 .idea/
 .vscode/
+
+# 示教录制数据（本地/机器人各自保留）
+teach/
