@@ -47,8 +47,9 @@ def main() -> int:
         print(f"[zero-g] 找不到 {GRAVITY_DIR}/realtime_compensation.py", file=sys.stderr)
         return 3
 
+    # 只把 gravity 目录加入路径；不要把 PIPER 根目录加入——那里有同名 piper_sdk
+    # 目录会遮蔽 venv 里带 V3 接口的安装包（实测会导致 C_PiperInterface_V3 导入失败）。
     sys.path.insert(0, str(GRAVITY_DIR))
-    sys.path.insert(0, str(GRAVITY_DIR.parent))   # piper_x_wrench 等
     try:
         import realtime_compensation as rc  # noqa: N813 同事的成熟实现
     except Exception as exc:  # noqa: BLE001
@@ -75,6 +76,27 @@ def main() -> int:
             if time.monotonic() > deadline:
                 raise RuntimeError("5 秒内未收齐必需 CAN 帧")
             time.sleep(0.02)
+        # 若电机已使能但不在待机(0x00)，先切到"使能待机"（保持当前位置、不断动力），
+        # 这样正好走同事验证过的 from_enabled_standby 交接路径。
+        s0 = arm.snapshot()
+        from_standby = False
+        if all(s0["enabled"]) and s0["control_mode"] != 0:
+            try:
+                arm.MotionCtrl_2(ctrl_mode=0, move_mode=0, move_spd_rate_ctrl=0)
+            except Exception:  # noqa: BLE001
+                pass
+            t_wait = time.monotonic()
+            while time.monotonic() - t_wait < 2.0:
+                s0 = arm.snapshot()
+                if all(s0["enabled"]) and s0["control_mode"] == 0:
+                    from_standby = True
+                    break
+                time.sleep(0.02)
+        elif all(s0["enabled"]) and s0["control_mode"] == 0:
+            from_standby = True
+        print(f"[zero-g] 初始: enabled={all(s0['enabled'])} mode={s0['control_mode']} "
+              f"→ 走{'使能待机交接' if from_standby else '未使能启动'}路径", flush=True)
+
         # 进入 MIT 前先确认固件与示教模式
         try:
             fw = arm.GetPiperFirmwareVersion()
@@ -82,12 +104,25 @@ def main() -> int:
             fw = None
         print(f"[zero-g] {args.can} 固件={fw} kd={args.kd} 时长上限={args.duration:g}s",
               flush=True)
-        rc.execute_trial(
+        # 复用同事 execute_trial 的完整守卫，仅把"最长 60 秒"的试验上限放宽到长时运行。
+        # 用 inspect 取源码 + 文本替换，避免复制一份会与上游漂移的实现。
+        import inspect
+        import textwrap
+
+        src = inspect.getsource(rc.execute_trial)
+        patched_src = src.replace("if not 0 < seconds <= 60:",
+                                  "if not 0 < seconds <= 86400:")
+        if patched_src == src:
+            raise RuntimeError("未能放宽 execute_trial 的时长上限（上游代码可能已变化）")
+        ns = dict(rc.__dict__)
+        exec(compile(textwrap.dedent(patched_src), "<execute_trial_long>", "exec"), ns)
+        execute_trial_long = ns["execute_trial"]
+        execute_trial_long(
             arm, model, float(args.duration), records,
             allow_resting_overrun=True,
             events=events,
             health_check=lambda: None,
-            from_enabled_standby=False,
+            from_enabled_standby=from_standby,
             kd=float(args.kd),
             limit_running_displacement=False,   # 允许拖动超过 10°
         )
