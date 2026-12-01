@@ -65,6 +65,11 @@ class PiperCommander:
         if env_can:
             can = env_can
         allowed = list((self._cfg.get("arm") or {}).get("allowed_can") or ["can0"])
+        # 多机/多臂场景：可用 PIPER_ALLOWED_CAN="can0,can1" 追加白名单（逗号分隔）
+        extra = os.environ.get("PIPER_ALLOWED_CAN")
+        if extra:
+            allowed += [x.strip() for x in extra.split(",") if x.strip()]
+            allowed = list(dict.fromkeys(allowed))
         if can not in allowed:
             raise MotionSafetyError(
                 f"CAN 接口 {can!r} 不在白名单 {allowed} 内（改用 configs/robot_control.yaml "
