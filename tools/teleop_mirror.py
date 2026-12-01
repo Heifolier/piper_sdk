@@ -20,8 +20,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -122,6 +124,17 @@ def main() -> int:
 
     from robot import PiperCommander
 
+    # 检测同事的 3D 控制台是否在运行（它读 can0/can1；只观察/急停可以，别点使能）
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as _sk:
+            _sk.settimeout(0.3)
+            if _sk.connect_ex(("127.0.0.1", 8765)) == 0:
+                print("[oneclick] 注意：同事的 3D 控制台正在运行（8765）。"
+                      "请只用于观察/急停，不要在该页面点【使能/开始】，否则会抢占 can0。",
+                      flush=True)
+    except Exception:  # noqa: BLE001
+        pass
+
     with open(DEFAULT_CFG, "r", encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
     tp = (cfg.get("teleop") or (cfg.get("motion") or {}).get("teleop") or {})
@@ -198,7 +211,48 @@ def main() -> int:
                     "max_joint_vel_deg_s": max_vel,
                     "handle_max_mm": handle_max, "gripper_max_mm": grip_max,
                     "episodes": []}
-        print(f"[oneclick] 数据目录: {sess_dir}")
+        # 参数快照（含配置文件哈希，便于复现）
+        try:
+            with open(DEFAULT_CFG, "rb") as _cf:
+                _raw = _cf.read()
+            params = {
+                "git_commit": os.popen("git -C . rev-parse --short HEAD 2>/dev/null")
+                                .read().strip(),
+                "config_file": DEFAULT_CFG,
+                "config_sha256": hashlib.sha256(_raw).hexdigest()[:16],
+                "config": cfg,
+                "python": sys.version.split()[0],
+                "host": socket.gethostname(),
+                "args": vars(args),
+            }
+            with open(os.path.join(sess_dir, "params.json"), "w", encoding="utf-8") as _pf:
+                json.dump(params, _pf, ensure_ascii=False, indent=2)
+        except Exception as _exc:  # noqa: BLE001
+            print(f"[oneclick] 参数快照写入失败（不影响采集）: {str(_exc)[:80]}")
+        # 目录内说明（脱离仓库也能看懂）
+        with open(os.path.join(sess_dir, "README.md"), "w", encoding="utf-8") as _rf:
+            _rf.write(
+                "# 示教采集会话\n\n"
+                f"- 时间：{rec_meta['started_at']}\n"
+                f"- leader（示教臂）：{args.leader}；follower（执行臂）：{args.follower}\n"
+                f"- 采样：100Hz；跟随速度：{args.speed}%\n\n"
+                "## 文件\n\n"
+                "| 文件 | 说明 |\n|---|---|\n"
+                "| `episode_000N.jsonl` | 第 N 集，每行一个 100Hz 样本 |\n"
+                "| `meta.json` | 会话信息 + 每集帧数/时长 |\n"
+                "| `params.json` | 控制参数快照 + 配置文件哈希 + git commit |\n"
+                "| `report.json` | 每集统计（跟随误差、关节范围、夹爪范围） |\n"
+                "| `wrist.mp4` | 腕部相机录像（若开启 `--camera`） |\n\n"
+                "## 样本字段\n\n"
+                "| 字段 | 含义 |\n|---|---|\n"
+                "| `t` | 会话内时间（s） |\n"
+                "| `leader_q` | 示教臂关节角 6 维（deg） |\n"
+                "| `leader_g` | 示教手柄握合量（mm，0~102） |\n"
+                "| `cmd_q` | 下发执行臂的目标关节角（deg） |\n"
+                "| `follower_q` | 执行臂实际关节角（deg，主数据） |\n"
+                "| `follower_g` | 执行臂夹爪实际开口（mm） |\n"
+                "| `gripper_cmd` | 夹爪目标开口（mm） |\n")
+        print(f"[oneclick] 数据目录: {sess_dir}（含 params.json / report.json / README.md）")
 
     cam = None
     if args.camera and sess_dir:
@@ -219,6 +273,12 @@ def main() -> int:
         print("[oneclick] 操作：**回车**=结束当前集并开始下一集；**q 回车**=结束采集\n", flush=True)
 
     ep_index, ep_n, ep_start = 1, 0, time.monotonic()
+    # 每集统计累加器（跟随误差 / 关节范围 / 夹爪范围）
+    import numpy as _np
+    st = {"err_sum": _np.zeros(6), "err_max": _np.zeros(6), "err_n": 0,
+          "lead_min": _np.full(6, 1e9), "lead_max": _np.full(6, -1e9),
+          "foll_min": _np.full(6, 1e9), "foll_max": _np.full(6, -1e9),
+          "grip_min": 1e9, "grip_max": -1e9}
     ep_fh = ep_path = None
 
     def open_ep(i: int):
@@ -231,9 +291,27 @@ def main() -> int:
         if fh_ is None:
             return
         fh_.close()
-        rec_meta["episodes"].append({"episode": i_, "file": os.path.basename(p_),
-                                     "samples": n_,
-                                     "duration_s": round(time.monotonic() - start_, 2)})
+        entry = {"episode": i_, "file": os.path.basename(p_),
+                 "samples": n_, "duration_s": round(time.monotonic() - start_, 2)}
+        if st["err_n"] > 0:
+            entry["follow_err_deg"] = {
+                "mean": [round(float(v), 2) for v in st["err_sum"] / st["err_n"]],
+                "max": [round(float(v), 2) for v in st["err_max"]],
+            }
+        for key, dst in (("lead_min", "leader_min_deg"), ("lead_max", "leader_max_deg"),
+                         ("foll_min", "follower_min_deg"), ("foll_max", "follower_max_deg")):
+            arr = st[key]
+            if arr[0] < 1e8:
+                entry[dst] = [round(float(v), 1) for v in arr]
+        if st["grip_min"] < 1e8:
+            entry["gripper_mm"] = {"min": round(st["grip_min"], 1),
+                                   "max": round(st["grip_max"], 1)}
+        rec_meta["episodes"].append(entry)
+        # 重置
+        st.update({"err_sum": _np.zeros(6), "err_max": _np.zeros(6), "err_n": 0,
+                   "lead_min": _np.full(6, 1e9), "lead_max": _np.full(6, -1e9),
+                   "foll_min": _np.full(6, 1e9), "foll_max": _np.full(6, -1e9),
+                   "grip_min": 1e9, "grip_max": -1e9})
         print(f"[oneclick] 第 {i_} 集完成：{n_} 帧 "
               f"{round(time.monotonic() - start_, 1)}s -> {os.path.basename(p_)}", flush=True)
 
@@ -298,6 +376,22 @@ def main() -> int:
                     break
             last_cmd = target
 
+            if arm is not None:
+                _st_now = arm.read_state()
+                if _st_now is not None:
+                    _fq = _np.asarray(_st_now.joints_deg, dtype=float)
+                    _err = _fq - _np.asarray(lq, dtype=float)
+                    st["err_sum"] += _np.abs(_err)
+                    st["err_max"] = _np.maximum(st["err_max"], _np.abs(_err))
+                    st["err_n"] += 1
+                    st["foll_min"] = _np.minimum(st["foll_min"], _fq)
+                    st["foll_max"] = _np.maximum(st["foll_max"], _fq)
+                    if _st_now.gripper_mm is not None:
+                        st["grip_min"] = min(st["grip_min"], _st_now.gripper_mm)
+                        st["grip_max"] = max(st["grip_max"], _st_now.gripper_mm)
+                st["lead_min"] = _np.minimum(st["lead_min"], _np.asarray(lq, dtype=float))
+                st["lead_max"] = _np.maximum(st["lead_max"], _np.asarray(lq, dtype=float))
+
             if ep_fh is not None:
                 st_f = arm.read_state() if arm is not None else None
                 ep_fh.write(json.dumps({
@@ -336,6 +430,17 @@ def main() -> int:
             rec_meta["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
             with open(meta_path, "w", encoding="utf-8") as mf:
                 json.dump(rec_meta, mf, ensure_ascii=False, indent=2)
+            _report = {
+                "session": os.path.basename(sess_dir),
+                "started_at": rec_meta.get("started_at"),
+                "finished_at": rec_meta.get("finished_at"),
+                "summary": summary,
+                "episodes": rec_meta.get("episodes", []),
+                "config_sha256": hashlib.sha256(
+                    open(DEFAULT_CFG, "rb").read()).hexdigest()[:16],
+            }
+            with open(os.path.join(sess_dir, "report.json"), "w", encoding="utf-8") as rf:
+                json.dump(_report, rf, ensure_ascii=False, indent=2)
         if arm is not None:
             try:
                 arm.standby()
