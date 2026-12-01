@@ -116,6 +116,10 @@ def main() -> int:
     ap.add_argument("--camera", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--duration", type=float, default=0.0, help="0=手动结束")
+    ap.add_argument("--zero-g-leader", dest="zero_g", action="store_true", default=True,
+                    help="给示教臂(can1)做 MIT 重力补偿（默认开；需关闭该臂示教开关）")
+    ap.add_argument("--no-zero-g", dest="zero_g", action="store_false",
+                    help="不对示教臂做重力补偿（保持示教模式拖动）")
     args = ap.parse_args()
     if args.oneclick:
         args.home_left = True
@@ -173,6 +177,49 @@ def main() -> int:
     print(f"[oneclick] leader {args.leader}: ctrl_mode={ls.ctrl_mode} status={ls.arm_status}")
     if ls.ctrl_mode != 0x02:
         print("[oneclick] 警告：leader 不在拖动示教模式(0x02)，请先把示教开关打开")
+
+    # ---- 零力拖动：给示教臂(can1)拉起 MIT 重力补偿子进程 ----
+    zg_proc = None
+    zg_log = None
+    if not args.dry_run and args.zero_g and arm is not None:
+        if ls.ctrl_mode == 0x02:
+            print("[oneclick] 示教臂仍处于 TEACHING 模式 → 跳过零力拖动（需关闭该臂示教开关）",
+                  flush=True)
+        else:
+            import subprocess
+            zg_py = "/home/mio/ychen23/PIPER/.venv-gravity/bin/python"
+            zg_env = {k: v for k, v in os.environ.items()
+                      if k not in ("PYTHONPATH", "LD_LIBRARY_PATH")}
+            zg_cmd = [zg_py, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                          "zero_g_leader.py"),
+                      "--can", args.leader, "--execute", "--i-understand",
+                      "--duration", str(max(60.0, (args.duration or 900.0) + 30.0))]
+            print(f"[oneclick] 启动示教臂零力拖动: {args.leader}", flush=True)
+            zg_log = open(os.path.join(args.out_root or ".", "zero_g_leader.log"), "a")
+            zg_proc = subprocess.Popen(zg_cmd, env=zg_env, stdout=subprocess.PIPE,
+                                       stderr=zg_log, text=True, bufsize=1)
+            ready = False
+            t_wait = time.monotonic()
+            while time.monotonic() - t_wait < 20.0:
+                line = zg_proc.stdout.readline() if zg_proc.stdout else ""
+                if not line:
+                    if zg_proc.poll() is not None:
+                        break
+                    time.sleep(0.1)
+                    continue
+                print("[zero-g] " + line.strip(), flush=True)
+                if ("COMPENSATION START" in line) or ("固件=" in line):
+                    ready = True
+                if ready and ("COMPENSATION START" in line):
+                    break
+            if not ready:
+                print("[oneclick] 零力拖动启动失败（右臂示教开关是否已关闭？），继续用示教模式拖动",
+                      flush=True)
+                try:
+                    zg_proc.terminate()
+                except Exception:  # noqa: BLE001
+                    pass
+                zg_proc = None
 
     def read_leader():
         j = leader.GetArmJointMsgs().joint_state
@@ -441,6 +488,20 @@ def main() -> int:
             }
             with open(os.path.join(sess_dir, "report.json"), "w", encoding="utf-8") as rf:
                 json.dump(_report, rf, ensure_ascii=False, indent=2)
+        if zg_proc is not None:
+            try:
+                zg_proc.terminate()
+                zg_proc.wait(timeout=10)
+            except Exception:  # noqa: BLE001
+                try:
+                    zg_proc.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+        if zg_log is not None:
+            try:
+                zg_log.close()
+            except Exception:  # noqa: BLE001
+                pass
         if arm is not None:
             try:
                 arm.standby()
