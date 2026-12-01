@@ -153,9 +153,17 @@ scp -r <用户名>@<IP>:/home/mio/handeye_calibration/data/teleop/<会话>/ ~/Do
 
 ## 7. 和你自己电脑上的工作怎么配合
 
-- **想在自己电脑上改代码**：`git clone https://github.com/Heifolier/piper_sdk.git`，
-  改完 `git push`；在机器人主机上 `git pull`（或按 `scripts/sync.sh` 的方式同步）。
-- **只想用机器人**：直接 ssh 上来跑命令即可，代码/标定/环境都是现成的。
+- **只想用机器人**：直接 ssh 上来跑命令即可，代码/标定/环境都是现成的（推荐）。
+- **想在自己电脑上改代码**：仓库是**私有**的，需要先被邀请：
+  1. 管理员在 GitHub 仓库 `Settings → Collaborators → Add people` 里加你的账号（Write 权限可推送）；
+  2. 你接受邮件/通知里的邀请；
+  3. 然后：
+     ```bash
+     git clone git@github.com:<管理员>/<仓库名>.git
+     # 或 HTTPS（用你自己的 GitHub token 当密码）
+     git clone https://github.com/<管理员>/<仓库名>.git
+     ```
+  4. 改完 `git push`；在机器人主机上 `git pull`。
 - **注意**：`data/teleop/` 与 `debug/` 是运行时数据，不在 git 里，需要自己用 `rsync` 拷走。
 
 ---
