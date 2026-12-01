@@ -199,6 +199,7 @@ python3 scripts/servo_two_point.py \
 
 | 文档 | 内容 |
 |---|---|
+| [`docs/MACHINE_MAP.md`](docs/MACHINE_MAP.md) | **这台电脑上都有什么、谁和谁会打架、什么时候用哪个** |
 | [`docs/COLLEAGUE_GUIDE.md`](docs/COLLEAGUE_GUIDE.md) | **同事直接 SSH 上机使用（不用装环境）** |
 | [`docs/AI_ONBOARDING.md`](docs/AI_ONBOARDING.md) | **给其他电脑的 Codex/DeepSeek：从零配到跑通** |
 | [`docs/PORTING.md`](docs/PORTING.md) | **换一台相同机械臂（含右臂 can1）的完整步骤** |
