@@ -44,7 +44,9 @@ def build(p) -> Manifold:
 
     # 螺母槽：从顶面往下（六角），槽底 = nut_t + clear 以下
     r_hex = p.nut_af / (2 * np.cos(np.radians(30)))
-    nut_h = p.nut_t + p.nut_clear
+    # 螺母槽深度：默认只装螺母；厚板用深槽，让螺母落到底部附近（否则 1/4 螺柱够不着）
+    nut_h = (p.pocket_depth if p.pocket_depth and p.pocket_depth > 0
+             else p.nut_t + p.nut_clear)
     floor = p.total_h - nut_h
     if floor < p.mid_floor:
         raise ValueError(f"槽太深：总高 {p.total_h} - 螺母槽 {nut_h} = {floor:.1f}mm "
@@ -94,6 +96,8 @@ def main() -> int:
     ap.add_argument("--nut-af", type=float, default=11.1, help="六角螺母对边宽")
     ap.add_argument("--nut-t", type=float, default=5.6, help="螺母厚度")
     ap.add_argument("--nut-clear", type=float, default=0.4)
+    ap.add_argument("--pocket-depth", type=float, default=0.0,
+                    help="六角槽深度（0=螺母厚+余量；厚板建议 total_h-mid_floor，让螺母落到底部）")
     ap.add_argument("--plate-t", type=float, default=2.0, help="上板厚度")
     ap.add_argument("--plate-w", type=float, default=22.0)
     ap.add_argument("--total-h", type=float, default=8.0, help="总高（= 槽底厚 + 螺母槽）")
