@@ -286,3 +286,10 @@ python3 hardware/build_dc1_mount_v4.py --m3-spacing 45 --nut-t 5.6 \
 ```
 
 文件：`hardware/out/dc1_mount_plate5_final.stl`（也放到了 `~/Desktop`、`~/桌面`、`~/mount_plate5.stl`）
+
+## v4B：保持原外形比例 + 上板 5mm（总高 11mm）
+
+- 上板 5mm、凸台露出 6mm（和原设计一样），总高 11mm
+- 螺母槽 6mm 深 / 槽底 5mm 实心
+- M3 沉孔 2mm（M3×6 可用）
+- 文件：`hardware/out/dc1_mount_v4B.stl`
