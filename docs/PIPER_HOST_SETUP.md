@@ -83,6 +83,13 @@ cd ~/PIPER
 - 结果文件：`results/handeye.yaml`、`results/validation.json`
 - 原始采集：`data/sessions/calib_piper_01/`（295MB）
 
+## 5.7 已知问题：深度流无效（2026-12-03）
+
+- 现象：`DepthCamera` 读到的深度 **0% 有效像素**（全 0）；`align=none` 读帧超时
+- 彩色流正常（手眼标定用的是彩色，结论不受影响）
+- 待查：深度 profile / 对齐 / 相机深度开流配置；对比机器人主机同一台 DC1 的 depth bridge 参数
+- 影响：抓取验证需要深度，暂时无法做；修复后再验证工具偏移
+
 ## 6. 待办
 
 - [ ] 第三视角相机安装后：从 robot 主机拷 OrbbecSDK、加双相机支持、双路录像
