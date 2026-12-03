@@ -56,6 +56,8 @@ def main() -> int:
                     help="深度无效时用棋盘平面反算物体位置（只需彩色+手眼）")
     ap.add_argument("--board-grasp-mm", type=float, default=20.0,
                     help="棋盘兜底模式下，抓取点在棋盘平面上方多少 mm")
+    ap.add_argument("--plane-z-mm", type=float, default=None,
+                    help="手动指定桌面平面高度(mm,基座系)：深度无效时用该平面反算（推荐 0）")
     ap.add_argument("--snapshot", action="store_true", help="只拍一张图（用于选像素）")
     ap.add_argument("--save", default=str(ROOT / "debug" / "grasp_verify.jpg"))
     ap.add_argument("--dry-run", action="store_true", help="只计算不运动")
@@ -119,6 +121,25 @@ def main() -> int:
         p_top = pixel_to_base(u, v, d_mm, K, T_BE, T_EC, dist=dist) * 1000.0
         p_grasp = p_top.copy()
         p_grasp[2] -= args.grasp_drop_mm
+    elif args.plane_z_mm is not None:
+        # 已知平面 z=plane_z（基座系）+ 相机位姿（手眼）-> 像素射线求交
+        T_BC = T_BE @ T_EC
+        origin_B = T_BC[:3, 3]
+        und = cv2.undistortPoints(np.array([[[u, v]]], dtype=np.float64), K, dist)
+        d_C = np.array([und[0, 0, 0], und[0, 0, 1], 1.0], dtype=float)
+        d_B = T_BC[:3, :3] @ d_C
+        z0 = float(args.plane_z_mm) / 1000.0
+        if d_B[2] >= -1e-9:
+            arm.stop()
+            print("[grasp] 像素射线朝上，无法与桌面平面相交", file=sys.stderr)
+            return 3
+        ttt = (z0 - origin_B[2]) / d_B[2]
+        p_hit = origin_B + ttt * d_B
+        p_grasp = p_hit * 1000.0
+        p_grasp[2] = args.plane_z_mm + args.board_grasp_mm
+        p_top = p_grasp.copy()
+        print("[grasp] 深度无效 -> 用桌面平面 z=%.1fmm 反算（相机位姿+像素射线）" % args.plane_z_mm)
+        d_mm = -1.0
     elif args.board_fallback:
         # 用棋盘平面反算：检测整板 -> 板平面(基座系) -> 像素射线与平面相交
         from calibration.chessboard import detect as detect_board, object_points
