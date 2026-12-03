@@ -5,6 +5,7 @@ camera:
   width: 640
   height: 480
   fps: 30
+  serial: CC1Z862006E   # 腕部相机（左臂）；第三视角为 CC1V862001H
 
 robot:
   can: can1            # 这台机器：左臂(can1，带夹爪) 装腕部相机

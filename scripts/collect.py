@@ -103,7 +103,9 @@ def _build_camera(args: argparse.Namespace, cfg: dict) -> object:  # noqa: ANN40
     from drivers.orbbec_camera import OrbbecCamera  # 延迟导入：驱动未就绪时提示更清晰
 
     # 契约要求 fps 为 int；CLI 允许带小数，这里取整
-    return OrbbecCamera(width=width, height=height, fps=int(round(fps))), None
+    # 多相机：按 configs 里 camera.serial（或环境变量 ORBBEC_SERIAL）选设备
+    serial = (cam_cfg.get("serial") or os.environ.get("ORBBEC_SERIAL") or "").strip() or None
+    return OrbbecCamera(width=width, height=height, fps=int(round(fps)), serial=serial), None
 
 
 def _build_arm(args: argparse.Namespace, cfg: dict) -> object:  # noqa: ANN401
