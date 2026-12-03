@@ -87,11 +87,13 @@ struct Options {
   std::string format = "jpeg";  // jpeg | bgr
   int quality = 95;
   bool verbose = false;
+  std::string serial;        // 按序列号选相机（多相机时用）
+  bool listDevices = false;  // 只列出设备 JSON 后退出
 };
 
 void printUsage() {
   std::printf("用法: orbbec_bridge [--width W] [--height H] [--fps F] [--format jpeg|bgr] "
-              "[--quality 95] [--verbose]\n");
+              "[--quality 95] [--serial SN] [--list] [--verbose]\n");
 }
 
 /// 解析并校验命令行参数；非法时抛 std::invalid_argument
@@ -115,6 +117,10 @@ Options parseArgs(int argc, char **argv) {
       opt.quality = std::stoi(val(i));
     } else if (a == "--verbose") {
       opt.verbose = true;
+    } else if (a == "--serial") {
+      opt.serial = val(i);
+    } else if (a == "--list") {
+      opt.listDevices = true;
     } else if (a == "--help" || a == "-h") {
       printUsage();
       std::exit(0);
@@ -284,7 +290,56 @@ int main(int argc, char **argv) {
   std::signal(SIGPIPE, SIG_IGN);  // 客户端先退出时让 fwrite 返回错误而不是被 SIGPIPE 杀死
 
   try {
-    ob::Pipeline pipe;
+    // 按序列号选设备（多相机必需）；--list 只列设备后退出
+    std::shared_ptr<ob::Context> devCtx;
+    std::shared_ptr<ob::Pipeline> pipeHolder;
+    if (opt.listDevices || !opt.serial.empty()) {
+      devCtx = std::make_shared<ob::Context>();
+      auto devList = devCtx->queryDeviceList();
+      const uint32_t n = devList ? devList->getCount() : 0;
+      if (opt.listDevices) {
+        std::string js = "{\"ok\":true,\"devices\":[";
+        for (uint32_t i = 0; i < n; ++i) {
+          std::string nm = "unknown", sn = "unknown", fw = "unknown";
+          try {
+            auto d = devList->getDevice(i);
+            if (auto info = d->getDeviceInfo()) {
+              nm = info->name() ? info->name() : nm;
+              sn = info->serialNumber() ? info->serialNumber() : sn;
+              fw = info->firmwareVersion() ? info->firmwareVersion() : fw;
+            }
+          } catch (...) {
+          }
+          if (i) js += ",";
+          js += "{\"index\":" + std::to_string(i) + ",\"name\":\"" + jsonEscape(nm) +
+                "\",\"serial\":\"" + jsonEscape(sn) + "\",\"firmware\":\"" +
+                jsonEscape(fw) + "\"}";
+        }
+        js += "]}";
+        std::printf("%s\n", js.c_str());
+        std::fflush(stdout);
+        return 0;
+      }
+      std::shared_ptr<ob::Device> chosenDev;
+      for (uint32_t i = 0; i < n; ++i) {
+        auto d = devList->getDevice(i);
+        std::string sn = "unknown";
+        try {
+          if (auto info = d->getDeviceInfo())
+            sn = info->serialNumber() ? info->serialNumber() : sn;
+        } catch (...) {
+        }
+        if (sn == opt.serial) {
+          chosenDev = d;
+          break;
+        }
+      }
+      if (!chosenDev) throw std::runtime_error("找不到序列号为 " + opt.serial + " 的相机");
+      pipeHolder = std::make_shared<ob::Pipeline>(chosenDev);
+    } else {
+      pipeHolder = std::make_shared<ob::Pipeline>();
+    }
+    ob::Pipeline &pipe = *pipeHolder;
     std::string note;
     auto chosen = pickProfile(pipe.getStreamProfileList(OB_SENSOR_COLOR), opt, note);
     logMsg("info", "选中 profile: " + std::to_string(chosen->width()) + "x" +
