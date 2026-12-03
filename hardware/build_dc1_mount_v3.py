@@ -48,9 +48,19 @@ def build(p) -> Manifold:
     part = part - Manifold.cylinder(nut_h, r_hex, r_hex, 6, True).translate([0, 0, nut_h / 2])
     # 槽口 45° 倒角（便于放螺母 / 打印）
     part = part - Manifold.cylinder(1.0, r_hex, r_hex + 0.8, 6, True).translate([0, 0, 0.5])
-    # 螺柱过孔：从底面贯通凸台 + 上薄板
-    part = part - Manifold.cylinder(p.hub_h + p.plate_t + 2, p.stud_d / 2, p.stud_d / 2,
-                                    64, True).translate([0, 0, (p.hub_h + p.plate_t) / 2])
+    # 螺柱过孔：从底面到凹槽底面（不贯通凹槽底，保证螺柱进不了凹槽）
+    floor_z0 = p.hub_h + p.plate_t - p.top_recess_depth
+    part = part - Manifold.cylinder(floor_z0 + 0.5, p.stud_d / 2, p.stud_d / 2,
+                                    64, True).translate([0, 0, (floor_z0 + 0.5) / 2])
+
+    # 中间凹槽：从上板顶面往下挖，留 recess_floor 的底（防止 1/4 螺柱顶到相机）
+    floor_z = p.hub_h + p.plate_t - p.top_recess_depth   # 凹槽底面高度
+    if p.top_recess_depth > p.plate_t - 0.6:
+        raise ValueError(f"凹槽太深：plate_t={p.plate_t}, recess={p.top_recess_depth}，"
+                         f"至少留 0.6mm 底")
+    part = part - Manifold.cylinder(p.top_recess_depth + 0.5, p.top_recess_d / 2,
+                                    p.top_recess_d / 2, 64, True).translate(
+        [0, 0, floor_z + (p.top_recess_depth + 0.5) / 2])
 
     # 2×M3 沉头孔：从上薄板底面向上（沉头在下表面，螺丝从下方穿入）
     cs_h = (p.m3_cs_d - p.m3_d) / 2 / np.tan(np.radians(p.m3_cs_a / 2))
@@ -91,6 +101,12 @@ def main() -> int:
     ap.add_argument("--hub-h", type=float, default=6.0, help="中间凸台高度（需 ≥ 螺母厚）")
     ap.add_argument("--hub-d", type=float, default=18.0)
     ap.add_argument("--plate-w", type=float, default=22.0)
+    ap.add_argument("--top-recess-d", type=float, default=14.0,
+                    help="上板中间凹槽直径（避让 1/4 螺柱）")
+    ap.add_argument("--top-recess-depth", type=float, default=2.0,
+                    help="上板中间凹槽深度（留底 1mm，螺柱顶不碰相机）")
+    ap.add_argument("--stud-clearance", type=float, default=None,
+                    help="螺柱可伸出高度=凹槽深度（默认=top_recess_depth）")
     ap.add_argument("--corner-r", type=float, default=3.0)
     ap.add_argument("--m3-d", type=float, default=3.4)
     ap.add_argument("--m3-cs-d", type=float, default=6.4)
@@ -113,6 +129,8 @@ def main() -> int:
     print(f"  尺寸: {bbox[0]:.1f} x {bbox[1]:.1f} x {bbox[2]:.1f} mm")
     print(f"  ★M3 孔距={args.m3_spacing}mm | 上薄板={args.plate_t}mm 凸台={args.hub_h}mm")
     print(f"  螺丝建议: M3x8 沉头（穿过 {args.plate_t}mm 板，露出约 3mm 进相机）")
+    print(f"  中间凹槽: Ø{args.top_recess_d:g} × {args.top_recess_depth:g}mm 深 → "
+          f"1/4 螺柱最多伸到相机面以下 {args.top_recess_depth:g}mm，不会顶到相机")
 
     # 剖面验证图
     try:
