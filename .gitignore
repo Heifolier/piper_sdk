@@ -26,3 +26,6 @@ teach/
 
 # 示教采集数据
 data/teleop/
+
+# 3D 打印输出（STL/预览）
+hardware/out/
