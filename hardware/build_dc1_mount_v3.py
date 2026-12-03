@@ -55,9 +55,11 @@ def build(p) -> Manifold:
 
     # 中间凹槽：从上板顶面往下挖，留 recess_floor 的底（防止 1/4 螺柱顶到相机）
     floor_z = p.hub_h + p.plate_t - p.top_recess_depth   # 凹槽底面高度
-    if p.top_recess_depth > p.plate_t - 0.6:
-        raise ValueError(f"凹槽太深：plate_t={p.plate_t}, recess={p.top_recess_depth}，"
-                         f"至少留 0.6mm 底")
+    if p.top_recess_depth > p.plate_t + 1e-6:
+        raise ValueError(f"凹槽深于上板：plate_t={p.plate_t}, recess={p.top_recess_depth}")
+    if 1e-6 < p.plate_t - p.top_recess_depth < 0.6:
+        raise ValueError(f"凹槽底太薄（{p.plate_t - p.top_recess_depth:.2f}mm）："
+                         f"要么留 ≥0.6mm 底，要么做成通槽（=plate_t）")
     part = part - Manifold.cylinder(p.top_recess_depth + 0.5, p.top_recess_d / 2,
                                     p.top_recess_d / 2, 64, True).translate(
         [0, 0, floor_z + (p.top_recess_depth + 0.5) / 2])
