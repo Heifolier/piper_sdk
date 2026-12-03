@@ -1,0 +1,66 @@
+# PiPER 手眼标定 · 采集配置（acquisition/ + ui/ + scripts/collect.py）
+# 所有 keyframes 阈值都可被 CLI 覆盖；详细说明见 docs/CONTRACT.md 第 3、4 节。
+
+camera:
+  width: 640
+  height: 480
+  fps: 30
+
+robot:
+  can: can1            # 这台机器：左臂(can1，带夹爪) 装腕部相机
+  poll_hz: 200
+
+recording:
+  jpeg_quality: 95      # raw 帧 JPEG 质量（保留原始数据，勿随意降低）
+  preview: true         # 可选 raw/preview.mp4
+  preview_fps: 15
+  detect_every: 3       # 录制期间每 N 帧做一次角点检测（保证录制帧率≈相机帧率；
+                        # 停止录制后自动筛选会按需重新检测全部帧，不影响角点精度）
+
+board:
+  cols: 10              # 内角点列数（findChessboardCornersSB patternSize）
+  rows: 7               # 内角点行数
+  square_m: 0.030       # 方格边长（米）
+
+keyframes:
+  target_min: 25        # 目标关键帧数量下限
+  target_max: 40        # 上限（达到即停止筛选）
+  min_corners: 70       # 角点完整性硬门槛：必须 70/70
+  lap_var_min: 60.0     # 清晰度门槛（Laplacian 方差，排除运动模糊）
+  sync_dt_ms_max: 30.0  # 图像与机械臂样本的最大时间同步误差
+
+  steady:               # 机械臂静止性判定窗口与抖动容差
+    window_s: 0.3
+    joint_tol_deg: 0.15
+    pose_tol_mm: 0.5
+    pose_tol_deg: 0.2
+
+  position:             # 末端位置多样性
+    min_dist_mm: 15.0   # 已选帧之间的最小位置间距（放宽轮次会缩小）
+    ref_spread_mm: 50.0 # 打分归一的参考间距
+
+  orientation:          # 姿态多样性（旋转轴分布）
+    ref_axis_deg: 20.0  # 旋转轴方向差参考值（归一化）
+    min_axis_deg: 5.0   # 与已选帧旋转轴的最小夹角
+
+  coverage:
+    grid: 3             # 画面 3x3 分区覆盖
+
+  distance:             # 棋盘到相机距离多样性
+    ref_mm: 80.0        # 距离差参考值（归一化）
+
+  duplicate:            # 重复性抑制
+    image_similarity_max: 0.985   # 图像签名相关系数超过则视为重复
+    pose_min_mm: 8.0              # 位姿去重：位置差小于该值 …
+    pose_min_deg: 4.0             # … 且旋转差小于该值 时视为重复
+
+  weights:              # 总分 = 各分项加权平均（0 权重表示不计入总分但会记录）
+    corners: 1.0
+    sharpness: 0.7
+    steady: 1.0
+    sync: 0.7
+    position: 1.0
+    orientation: 1.0
+    coverage: 0.8
+    distance: 0.8
+    repeat: 1.0
