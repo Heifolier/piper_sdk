@@ -33,12 +33,12 @@ def build(p) -> Manifold:
         [0, 0, p.height / 2])
     # 上下 45° 倒角（便于拧入 / 打印）
     r_hex = p.af / (2 * np.cos(np.radians(30)))
-    # 顶部 45° 倒角（只削边缘，不减高度）
-    body = body - Manifold.cylinder(p.chamfer, r_hex, r_hex - p.chamfer, 64, True).translate(
-        [0, 0, p.height - p.chamfer / 2])
-    # 底部 45° 倒角
-    body = body - Manifold.cylinder(p.chamfer, r_hex - p.chamfer, r_hex, 64, True).translate(
-        [0, 0, p.chamfer / 2])
+    if p.chamfer > 0:
+        # 顶部/底部 45° 倒角（只削边缘）
+        body = body - Manifold.cylinder(p.chamfer, r_hex, r_hex - p.chamfer, 64, True).translate(
+            [0, 0, p.height - p.chamfer / 2])
+        body = body - Manifold.cylinder(p.chamfer, r_hex - p.chamfer, r_hex, 64, True).translate(
+            [0, 0, p.chamfer / 2])
     return body
 
 
@@ -47,7 +47,7 @@ def main() -> int:
     ap.add_argument("--af", type=float, default=10.8, help="对边宽（槽 11.1，留 0.3 间隙）")
     ap.add_argument("--height", type=float, default=4.0, help="螺母高度（槽深 6mm）")
     ap.add_argument("--pilot-d", type=float, default=5.3, help="1/4-20 底孔直径")
-    ap.add_argument("--chamfer", type=float, default=0.6)
+    ap.add_argument("--chamfer", type=float, default=0.2)
     ap.add_argument("--out", default=str(ROOT / "hardware/out/nut_1410_4mm.stl"))
     args = ap.parse_args()
 
