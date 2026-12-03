@@ -172,6 +172,8 @@ class OrbbecCamera:
             cmd = [str(self._bridge_path), "--width", str(self.width), "--height",
                    str(self.height), "--fps", str(self.fps), "--format", "jpeg",
                    "--quality", str(self.quality)]
+            if self.serial:
+                cmd += ["--serial", self.serial]
             env = os.environ.copy()
             sdk_lib = self._sdk_dir / "SDK" / "lib"
             old = env.get("LD_LIBRARY_PATH", "")
