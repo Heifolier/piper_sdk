@@ -27,14 +27,17 @@ for a in "$@"; do
   esac
 done
 
+LEADER="${PIPER_LEADER_CAN:-can1}"
+FOLLOWER="${PIPER_FOLLOWER_CAN:-can0}"
+
 echo "=============================================================="
 echo " PiPER 双臂实时示教采集"
-echo "   leader: can1（右臂，示教模式拖动）"
-echo "   follower: can0（左臂，带夹爪，实时跟随）"
+echo "   leader:   ${LEADER}（示教臂，拖动）"
+echo "   follower: ${FOLLOWER}（执行臂，带夹爪，实时跟随）"
 echo "=============================================================="
 
 # --- 环境检查 ---
-for c in can0 can1; do
+for c in "$LEADER" "$FOLLOWER"; do
   if ! ip link show "$c" >/dev/null 2>&1; then
     echo "[错误] 找不到 CAN 接口 $c，请先接好两个 USB-CAN 适配器"; exit 1
   fi
@@ -46,20 +49,20 @@ for c in can0 can1; do
   fi
 done
 
-# --- 左臂不能在示教模式 ---
-SMODE=$(python3 - <<'PY'
-import time
+# --- 执行臂不能在示教模式 ---
+SMODE=$(python3 - "$FOLLOWER" <<'PY_CAN'
+import sys, time
 from piper_sdk import C_PiperInterface_V2
-p = C_PiperInterface_V2(can_name="can0")
+p = C_PiperInterface_V2(can_name=sys.argv[1])
 p.ConnectPort(piper_init=False)
 time.sleep(0.6)
 print(p.GetArmStatus().arm_status.ctrl_mode)
-PY
+PY_CAN
 )
 if [ "$SMODE" = "2" ]; then
   echo
-  echo "[错误] 左臂(can0)仍处于示教模式(0x02)。"
-  echo "       请把左臂控制盒上的【示教开关】关掉（右臂保持示教开关打开）。"
+  echo "[错误] 执行臂(${FOLLOWER})仍处于示教模式(0x02)。"
+  echo "       请把执行臂控制盒上的【示教开关】关掉（示教臂保持示教开关打开）。"
   exit 2
 fi
 
@@ -69,7 +72,12 @@ pkill -f "orbbec_[b]ridge" 2>/dev/null || true
 sleep 1
 
 # --- 启动 ---
-CMD=(python3 tools/teleop_mirror.py --oneclick --leader can1 --follower can0)
+# 没有 Orbbec 相机设备时自动不录像（避免启动失败）
+if [ "$CAMERA" = "1" ] && ! lsusb 2>/dev/null | grep -qi orbbec; then
+  echo "[提示] 未检测到 Orbbec 相机，改为不录像（--camera 已关闭）"
+  CAMERA=0
+fi
+CMD=(python3 tools/teleop_mirror.py --oneclick --leader "$LEADER" --follower "$FOLLOWER")
 if [ "$CAMERA" = "1" ]; then CMD+=(--camera); fi
 if [ ${#ARGS[@]} -gt 0 ]; then CMD+=("${ARGS[@]}"); fi
 
