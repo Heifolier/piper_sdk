@@ -164,8 +164,11 @@ def main() -> int:
         cmd.move_pose_servo(*pose_approach, speed_percent=args.speed)
         print("[grasp] 下降到抓取点 ...")
         cmd.move_pose_servo(*pose_grasp, speed_percent=max(5, args.speed - 4))
-        print("[grasp] 合夹爪 ...")
-        cmd.gripper(0.0, effort=900)
+        print("[grasp] 合夹爪 ...（夹到物体时到不了 0mm，超时属正常）")
+        try:
+            cmd.gripper(0.0, effort=900)
+        except Exception as exc:  # noqa: BLE001
+            print("[grasp] 夹爪未到目标位置（可能已夹住物体）: " + str(exc)[:80])
         import time as _t
         _t.sleep(0.8)
         print("[grasp] 抬升 ...")
