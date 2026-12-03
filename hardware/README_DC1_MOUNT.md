@@ -269,3 +269,20 @@ python3 hardware/build_dc1_mount_v4.py --m3-spacing <实测> \
 
 > ⚠️ 建议先打 **试配片**（`dc1_fit_test_m3_45.stl`，5 分钟）验证孔距：
 > 如果 45mm 对不上（你量的可能是孔边缘距离 → 中心距=45+3.4≈**48.4mm**），试 `dc1_fit_test_m3_484.stl`。
+
+## v4.1：上板加厚到 5mm（mentor 要求 ≥0.5cm）
+
+| 项 | 旧 | **新** |
+|---|---|---|
+| 上板厚度 | 2mm | **5mm** |
+| 总高 | 8mm | 8mm（螺母槽 6mm，露出 3mm 凸台） |
+| M3 螺丝 | M3×6 直通 | **M3×6 + 2mm 沉孔**（有效板厚 3mm，短螺丝仍可用） |
+| 刚性 | 易弯 | 明显提高（5mm PA6-CF 板） |
+
+```bash
+python3 hardware/build_dc1_mount_v4.py --m3-spacing 45 --nut-t 5.6 \
+    --plate-t 5.0 --total-h 8.0 --m3-counterbore 2.0 \
+    --out hardware/out/dc1_mount_plate5_final.stl
+```
+
+文件：`hardware/out/dc1_mount_plate5_final.stl`（也放到了 `~/Desktop`、`~/桌面`、`~/mount_plate5.stl`）

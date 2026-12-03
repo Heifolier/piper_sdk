@@ -59,11 +59,15 @@ def build(p) -> Manifold:
     part = part - Manifold.cylinder(floor + 0.5, p.stud_d / 2, p.stud_d / 2, 64, True).translate(
         [0, 0, (floor + 0.5) / 2])
 
-    # 两侧 M3 直通孔（穿 2mm 上板；薄板用直通孔，螺丝头在下方镂空处）
+    # 两侧 M3 通孔（可选沉孔：让短螺丝也能用）
     for sx in (-1, 1):
         x, y = sx * p.m3_spacing / 2, p.m3_offset_y
         part = part - Manifold.cylinder(p.plate_t + 1, p.m3_d / 2, p.m3_d / 2, 64, True).translate(
             [x, y, z0 + (p.plate_t + 1) / 2])
+        if p.m3_counterbore > 0:
+            part = part - Manifold.cylinder(p.m3_counterbore + 0.05, p.m3_cb_d / 2,
+                                            p.m3_cb_d / 2, 64, True).translate(
+                [x, y, z0 + (p.m3_counterbore + 0.05) / 2])
     return part
 
 
@@ -97,6 +101,9 @@ def main() -> int:
     ap.add_argument("--tower-d", type=float, default=18.0)
     ap.add_argument("--corner-r", type=float, default=3.0)
     ap.add_argument("--m3-d", type=float, default=3.4)
+    ap.add_argument("--m3-counterbore", type=float, default=0.0,
+                    help="M3 沉孔深度（0=直通；设 2.0 可继续用 M3x6 短螺丝）")
+    ap.add_argument("--m3-cb-d", type=float, default=6.6, help="M3 沉孔直径")
     ap.add_argument("--stud-d", type=float, default=7.2)
     ap.add_argument("--out", default=str(ROOT / "hardware/out/dc1_mount_v4_draft.stl"))
     args = ap.parse_args()
@@ -112,7 +119,11 @@ def main() -> int:
     print(f"STL: {out}")
     print(f"  尺寸: {bbox[0]:.1f} x {bbox[1]:.1f} x {bbox[2]:.1f} mm")
     print(f"  上板={args.plate_t}mm 总高={args.total_h}mm 槽底={args.total_h - args.nut_t - args.nut_clear:.1f}mm")
-    print(f"  螺丝：M3x{int(args.plate_t + 4)} 盘头（穿 {args.plate_t}mm 板，露出约 4mm 进相机）")
+    if args.m3_counterbore > 0:
+        print(f"  螺丝：M3x6 盘头（穿 {args.plate_t - args.m3_counterbore:.1f}mm 有效板厚，"
+              f"沉孔深 {args.m3_counterbore}mm）")
+    else:
+        print(f"  螺丝：M3x{int(args.plate_t + 3)} 盘头（穿 {args.plate_t}mm 板）")
     return 0
 
 
