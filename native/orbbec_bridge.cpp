@@ -334,10 +334,19 @@ int main(int argc, char **argv) {
       auto devList = devCtx->queryDeviceList();
       const uint32_t n = devList ? devList->deviceCount() : 0;
       std::shared_ptr<ob::Device> chosenDev;
-      try {
-        chosenDev = devList->getDeviceBySN(opt.serial.c_str());
-      } catch (...) {
-        chosenDev = nullptr;
+      for (uint32_t i = 0; i < n; ++i) {
+        try {
+          auto d = devList->getDevice(i);
+          if (!d) continue;
+          std::string sn;
+          if (auto info = d->getDeviceInfo())
+            sn = info->serialNumber() ? info->serialNumber() : "";
+          if (sn == opt.serial) {
+            chosenDev = d;
+            break;
+          }
+        } catch (...) {
+        }
       }
       if (!chosenDev) throw std::runtime_error("找不到序列号为 " + opt.serial + " 的相机");
       pipeHolder = std::make_shared<ob::Pipeline>(chosenDev);
