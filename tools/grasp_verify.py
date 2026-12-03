@@ -52,6 +52,10 @@ def main() -> int:
     ap.add_argument("--lift-mm", type=float, default=80.0, help="抓后抬升高度")
     ap.add_argument("--grasp-rpy", nargs=3, type=float, default=list(DEFAULT_GRASP_RPY))
     ap.add_argument("--speed", type=int, default=12, help="运动速度百分比(1~30)")
+    ap.add_argument("--board-fallback", action="store_true",
+                    help="深度无效时用棋盘平面反算物体位置（只需彩色+手眼）")
+    ap.add_argument("--board-grasp-mm", type=float, default=20.0,
+                    help="棋盘兜底模式下，抓取点在棋盘平面上方多少 mm")
     ap.add_argument("--snapshot", action="store_true", help="只拍一张图（用于选像素）")
     ap.add_argument("--save", default=str(ROOT / "debug" / "grasp_verify.jpg"))
     ap.add_argument("--dry-run", action="store_true", help="只计算不运动")
@@ -108,14 +112,59 @@ def main() -> int:
     r = 4
     patch = depth[max(0, v - r):v + r + 1, max(0, u - r):u + r + 1].astype(np.float64)
     valid = patch[patch > 0]
-    if valid.size == 0:
+    p_top = None
+    d_mm = -1.0
+    if valid.size > 0:
+        d_mm = float(np.median(valid))
+        p_top = pixel_to_base(u, v, d_mm, K, T_BE, T_EC, dist=dist) * 1000.0
+        p_grasp = p_top.copy()
+        p_grasp[2] -= args.grasp_drop_mm
+    elif args.board_fallback:
+        # 用棋盘平面反算：检测整板 -> 板平面(基座系) -> 像素射线与平面相交
+        from calibration.chessboard import detect as detect_board, object_points
+        ok, corners, meta = detect_board(bgr, (10, 7))
+        if not ok or corners is None:
+            arm.stop()
+            print("[grasp] 深度无效且棋盘检测失败（需要完整棋盘在画面里）", file=sys.stderr)
+            return 4
+        objp = object_points(10, 7, 0.030).astype(np.float64)
+        okp, rvec, tvec = cv2.solvePnP(objp, corners, K, dist)
+        if not okp:
+            arm.stop()
+            print("[grasp] 棋盘 PnP 失败", file=sys.stderr)
+            return 4
+        R_CG, _ = cv2.Rodrigues(rvec)
+        T_CG = np.eye(4)
+        T_CG[:3, :3] = R_CG
+        T_CG[:3, 3] = np.asarray(tvec, dtype=float).reshape(3)
+        T_BG = T_BE @ (T_EC @ T_CG)      # 棋盘 -> 基座
+        # 相机在基座系的位姿
+        T_BC = T_BE @ T_EC
+        origin_B = T_BC[:3, 3]
+        # 像素射线（相机系）-> 基座系方向
+        und = cv2.undistortPoints(np.array([[[u, v]]], dtype=np.float64), K, dist)
+        d_C = np.array([und[0, 0, 0], und[0, 0, 1], 1.0], dtype=float)
+        d_B = T_BC[:3, :3] @ d_C
+        # 棋盘平面：法向 = T_BG 的 z 轴，过 T_BG 原点
+        n_B = T_BG[:3, 2]
+        p0_B = T_BG[:3, 3]
+        denom = float(np.dot(n_B, d_B))
+        if abs(denom) < 1e-9:
+            arm.stop()
+            print("[grasp] 射线与棋盘平面平行", file=sys.stderr)
+            return 4
+        tt = float(np.dot(n_B, p0_B - origin_B)) / denom
+        p_hit = origin_B + tt * d_B
+        p_top = p_hit * 1000.0            # 物体底面（棋盘平面）上的点
+        p_grasp = p_top.copy()
+        p_grasp[2] += args.board_grasp_mm
+        print("[grasp] 深度无效 -> 用棋盘平面反算（棋盘角点 %d/70）" % int(meta.get("n", 0)))
+        d_mm = -1.0
+    else:
         arm.stop()
-        print(f"[grasp] 像素 ({u},{v}) 没有有效深度", file=sys.stderr)
+        print(f"[grasp] 像素 ({u},{v}) 没有有效深度（可加 --board-fallback 用棋盘平面兜底）",
+              file=sys.stderr)
         return 3
-    d_mm = float(np.median(valid))
-    p_top = pixel_to_base(u, v, d_mm, K, T_BE, T_EC, dist=dist) * 1000.0
-    p_grasp = p_top.copy()
-    p_grasp[2] -= args.grasp_drop_mm
 
     R_GE = rpy_zyx_to_matrix(*args.grasp_rpy)          # 末端目标姿态（基座系）
     p_flange = p_grasp - R_GE @ t_E                   # 法兰目标位置
