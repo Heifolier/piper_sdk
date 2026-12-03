@@ -302,6 +302,41 @@ bool takeFrames(const std::shared_ptr<ob::FrameSet> &fs, std::shared_ptr<ob::Col
   return color && depth;
 }
 
+/// 列出所有 Orbbec 设备（JSON 到 stdout；需在 stdout 重定向前调用）
+int listDevicesAndExit() {
+  try {
+    ob::Context ctx;
+    auto devList = ctx.queryDeviceList();
+    const uint32_t n = devList ? devList->deviceCount() : 0;
+    std::string js = "{\"ok\":true,\"devices\":[";
+    for (uint32_t i = 0; i < n; ++i) {
+      std::string nm = "unknown", sn = "unknown", fw = "unknown";
+      try {
+        const char *snPtr = devList->serialNumber(i);
+        if (snPtr) sn = snPtr;
+        auto d = devList->getDevice(i);
+        if (auto info = d->getDeviceInfo()) {
+          nm = info->name() ? info->name() : nm;
+          fw = info->firmwareVersion() ? info->firmwareVersion() : fw;
+        }
+      } catch (...) {
+      }
+      if (i) js += ",";
+      js += "{\"index\":" + std::to_string(i) + ",\"name\":\"" + jsonEscape(nm) +
+            "\",\"serial\":\"" + jsonEscape(sn) + "\",\"firmware\":\"" + jsonEscape(fw) +
+            "\"}";
+    }
+    js += "]}";
+    std::printf("%s\n", js.c_str());
+    std::fflush(stdout);
+  } catch (const std::exception &e) {
+    std::printf("{\"ok\":false,\"error\":\"%s\"}\n", jsonEscape(e.what()).c_str());
+    std::fflush(stdout);
+    return 1;
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -314,6 +349,7 @@ int main(int argc, char **argv) {
     std::fflush(g_out);
     return 2;
   }
+  if (opt.listDevices) return listDevicesAndExit();
   // 必须在创建 Pipeline/Context 之前改道 SDK 日志，否则启动日志会混进 stdout
   if (!redirectStdoutToStderr()) {
     std::fprintf(stderr, "[orbbec_depth_bridge][fatal] stdout 重定向失败\n");
@@ -334,29 +370,6 @@ int main(int argc, char **argv) {
       devCtx = std::make_shared<ob::Context>();
       auto devList = devCtx->queryDeviceList();
       const uint32_t n = devList ? devList->deviceCount() : 0;
-      if (opt.listDevices) {
-        std::string js = "{\"ok\":true,\"devices\":[";
-        for (uint32_t i = 0; i < n; ++i) {
-          std::string nm = "unknown", sn = "unknown", fw = "unknown";
-          try {
-            auto d = devList->getDevice(i);
-            if (auto info = d->getDeviceInfo()) {
-              nm = info->name() ? info->name() : nm;
-              sn = info->serialNumber() ? info->serialNumber() : sn;
-              fw = info->firmwareVersion() ? info->firmwareVersion() : fw;
-            }
-          } catch (...) {
-          }
-          if (i) js += ",";
-          js += "{\"index\":" + std::to_string(i) + ",\"name\":\"" + jsonEscape(nm) +
-                "\",\"serial\":\"" + jsonEscape(sn) + "\",\"firmware\":\"" +
-                jsonEscape(fw) + "\"}";
-        }
-        js += "]}";
-        std::printf("%s\n", js.c_str());
-        std::fflush(stdout);
-        return 0;
-      }
       std::shared_ptr<ob::Device> chosenDev;
       try {
         chosenDev = devList->getDeviceBySN(opt.serial.c_str());
