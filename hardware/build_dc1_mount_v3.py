@@ -48,10 +48,11 @@ def build(p) -> Manifold:
     part = part - Manifold.cylinder(nut_h, r_hex, r_hex, 6, True).translate([0, 0, nut_h / 2])
     # 槽口 45° 倒角（便于放螺母 / 打印）
     part = part - Manifold.cylinder(1.0, r_hex, r_hex + 0.8, 6, True).translate([0, 0, 0.5])
-    # 螺柱过孔：从底面到凹槽底面（不贯通凹槽底，保证螺柱进不了凹槽）
+    # 螺柱过孔顶端：有凹槽时止于凹槽底；无凹槽（平顶）时止于凸台顶，上板实心挡住螺柱
     floor_z0 = p.hub_h + p.plate_t - p.top_recess_depth
-    part = part - Manifold.cylinder(floor_z0 + 0.5, p.stud_d / 2, p.stud_d / 2,
-                                    64, True).translate([0, 0, (floor_z0 + 0.5) / 2])
+    stud_top = p.hub_h if p.top_recess_depth <= 1e-9 else floor_z0
+    part = part - Manifold.cylinder(stud_top + 0.5, p.stud_d / 2, p.stud_d / 2,
+                                    64, True).translate([0, 0, (stud_top + 0.5) / 2])
 
     # 中间凹槽：从上板顶面往下挖，留 recess_floor 的底（防止 1/4 螺柱顶到相机）
     floor_z = p.hub_h + p.plate_t - p.top_recess_depth   # 凹槽底面高度
