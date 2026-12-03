@@ -152,6 +152,12 @@ def main() -> int:
         cmd.connect()
         cmd.reset_abort()
         cmd.enable()
+        # 示教拖动后关节可能略超软限位（0x04），先夹回限位内再保持
+        try:
+            from robot import recover_joint_limits
+            recover_joint_limits(cmd, speed=5)
+        except Exception as exc:  # noqa: BLE001
+            print("[grasp] 限位恢复警告: " + str(exc)[:100])
         cmd.hold(seconds=0.4, speed=args.speed)
         print("[grasp] 打开夹爪 → 移动到接近点 ...")
         cmd.gripper(100.0, effort=800)
