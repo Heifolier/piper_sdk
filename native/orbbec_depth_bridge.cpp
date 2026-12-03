@@ -304,6 +304,7 @@ bool takeFrames(const std::shared_ptr<ob::FrameSet> &fs, std::shared_ptr<ob::Col
 
 /// 列出所有 Orbbec 设备（JSON 到 stdout；需在 stdout 重定向前调用）
 int listDevicesAndExit() {
+  ob::Context::setLoggerToConsole(OB_LOG_SEVERITY_ERROR);
   try {
     ob::Context ctx;
     auto devList = ctx.queryDeviceList();
@@ -312,11 +313,10 @@ int listDevicesAndExit() {
     for (uint32_t i = 0; i < n; ++i) {
       std::string nm = "unknown", sn = "unknown", fw = "unknown";
       try {
-        const char *snPtr = devList->serialNumber(i);
-        if (snPtr) sn = snPtr;
         auto d = devList->getDevice(i);
         if (auto info = d->getDeviceInfo()) {
           nm = info->name() ? info->name() : nm;
+          sn = info->serialNumber() ? info->serialNumber() : sn;
           fw = info->firmwareVersion() ? info->firmwareVersion() : fw;
         }
       } catch (...) {
