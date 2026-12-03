@@ -55,6 +55,8 @@ def build(p) -> Manifold:
 
     # 中间凹槽：从上板顶面往下挖，留 recess_floor 的底（防止 1/4 螺柱顶到相机）
     floor_z = p.hub_h + p.plate_t - p.top_recess_depth   # 凹槽底面高度
+    if p.countersink and (p.m3_cs_d - p.m3_d) / 2 / np.tan(np.radians(p.m3_cs_a / 2)) > p.plate_t - 0.5:
+        raise ValueError(f"上板 {p.plate_t}mm 太薄，放不下沉头；改用直通孔（去掉 --countersink）")
     if p.top_recess_depth > p.plate_t + 1e-6:
         raise ValueError(f"凹槽深于上板：plate_t={p.plate_t}, recess={p.top_recess_depth}")
     if 1e-6 < p.plate_t - p.top_recess_depth < 0.6:
@@ -64,13 +66,14 @@ def build(p) -> Manifold:
                                     p.top_recess_d / 2, 64, True).translate(
         [0, 0, floor_z + (p.top_recess_depth + 0.5) / 2])
 
-    # 2×M3 沉头孔：从上薄板底面向上（沉头在下表面，螺丝从下方穿入）
+    # 2×M3 孔（可选沉头；薄板建议直通孔，螺丝头露在板下镂空区）
     cs_h = (p.m3_cs_d - p.m3_d) / 2 / np.tan(np.radians(p.m3_cs_a / 2))
     for sx in (-1, 1):
         x, y = sx * p.m3_spacing / 2, p.m3_offset_y
         z0 = p.hub_h  # 上薄板底面
-        part = part - Manifold.cylinder(cs_h, p.m3_cs_d / 2, p.m3_d / 2, 64, True).translate(
-            [x, y, z0 + cs_h / 2])
+        if p.countersink:
+            part = part - Manifold.cylinder(cs_h, p.m3_cs_d / 2, p.m3_d / 2, 64, True).translate(
+                [x, y, z0 + cs_h / 2])
         part = part - Manifold.cylinder(p.plate_t + 1, p.m3_d / 2, p.m3_d / 2, 64, True).translate(
             [x, y, z0 + (p.plate_t + 1) / 2])
     return part
@@ -99,8 +102,12 @@ def main() -> int:
     ap.add_argument("--nut-af", type=float, default=11.1)
     ap.add_argument("--nut-t", type=float, default=5.6)
     ap.add_argument("--nut-clear", type=float, default=0.3)
-    ap.add_argument("--plate-t", type=float, default=3.0, help="上薄板厚度（螺丝穿过这一层）")
-    ap.add_argument("--hub-h", type=float, default=6.0, help="中间凸台高度（需 ≥ 螺母厚）")
+    ap.add_argument("--plate-t", type=float, default=2.0, help="上薄板厚度（螺丝穿过这一层）")
+    ap.add_argument("--hub-h", type=float, default=None,
+                    help="中间凸台高度（默认=螺母厚+0.4）")
+    ap.add_argument("--countersink", dest="countersink", action="store_true", default=False,
+                    help="M3 用沉头（默认直通孔；薄板用沉头会太薄）")
+    ap.add_argument("--no-countersink", dest="countersink", action="store_false")
     ap.add_argument("--hub-d", type=float, default=18.0)
     ap.add_argument("--plate-w", type=float, default=22.0)
     ap.add_argument("--top-recess-d", type=float, default=14.0,
@@ -118,6 +125,8 @@ def main() -> int:
     args = ap.parse_args()
     args.plate_l = args.m3_spacing + 14.0   # 两端各留 7mm 边
 
+    if args.hub_h is None:
+        args.hub_h = args.nut_t + args.nut_clear + 0.4
     if args.hub_h < args.nut_t + args.nut_clear:
         args.hub_h = args.nut_t + args.nut_clear + 0.4
         print(f"[自动] 凸台高度 → {args.hub_h:.1f}mm（要容纳螺母）")
@@ -130,7 +139,11 @@ def main() -> int:
     bbox = verts.max(0) - verts.min(0)
     print(f"  尺寸: {bbox[0]:.1f} x {bbox[1]:.1f} x {bbox[2]:.1f} mm")
     print(f"  ★M3 孔距={args.m3_spacing}mm | 上薄板={args.plate_t}mm 凸台={args.hub_h}mm")
-    print(f"  螺丝建议: M3x8 沉头（穿过 {args.plate_t}mm 板，露出约 3mm 进相机）")
+    if args.countersink:
+        print(f"  螺丝建议: M3x8 沉头（穿过 {args.plate_t}mm 板）")
+    else:
+        eng = 6 - args.plate_t
+        print(f"  螺丝建议: M3x6 盘头/圆头（穿过 {args.plate_t}mm 板，露出约 {eng:.1f}mm 进相机）")
     print(f"  中间凹槽: Ø{args.top_recess_d:g} × {args.top_recess_depth:g}mm 深 → "
           f"1/4 螺柱最多伸到相机面以下 {args.top_recess_depth:g}mm，不会顶到相机")
 

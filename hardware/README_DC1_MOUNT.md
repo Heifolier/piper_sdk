@@ -178,3 +178,25 @@ python3 hardware/build_dc1_mount_v3.py --top-recess-depth 3.0 \
 > 两个版本按需选：
 > - **A（默认）**：凹槽 2mm + 1mm 顶板当"盖子"，螺柱被挡在相机面下 2mm，**最保险**
 > - **B（贴草图）**：通槽 3mm，中间全空，但要求支架 1/4 螺柱露出 ≤6mm
+
+## v3.3 薄版（螺丝/螺母都短）
+
+| 项 | 标准版 | **薄版** |
+|---|---|---|
+| 上薄板 | 3mm | **2mm**（M3 直通孔，不沉头） |
+| 中间凸台 | 6.0mm | **= 螺母厚 + 0.7**（默认 6.3；薄螺母 4mm → 4.7） |
+| 总高 | 9.0mm | **8.3mm**（薄螺母可到 6.7mm） |
+| M3 螺丝 | M3×8 沉头 | **M3×6 盘头/圆头**（2mm 板 + 露出 4mm 进相机） |
+
+```bash
+# 薄版（标准 5.6mm 螺母）
+python3 hardware/build_dc1_mount_v3.py --top-recess-depth 2 --plate-t 2 \
+    --m3-spacing <实测> --out hardware/out/dc1_mount_v3_thin.stl
+
+# 薄版 + 薄螺母（例如螺母厚 4.0mm）
+python3 hardware/build_dc1_mount_v3.py --top-recess-depth 2 --plate-t 2 \
+    --nut-t 4.0 --m3-spacing <实测> --out hardware/out/dc1_mount_v3_thin.stl
+```
+
+> 直通孔时螺丝头露在薄板下方（两侧本来就是镂空的），不影响装配。
+> 需要实测：M3 孔距（必须）+ 螺母厚度（可选，默认 5.6）。
