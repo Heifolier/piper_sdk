@@ -87,6 +87,7 @@ class DepthCamera:
         quality: int = 95,
         align: str = "sw",
         bridge_path: str | os.PathLike[str] | None = None,
+        serial: str | None = None,
         sdk_dir: str | os.PathLike[str] | None = None,
         start_timeout: float = 25.0,
     ) -> None:
@@ -104,6 +105,7 @@ class DepthCamera:
         self.width, self.height, self.fps, self.quality, self.align = width, height, fps, quality, align
         self._sdk_dir = Path(sdk_dir) if sdk_dir else Path(
             os.environ.get("ORBBEC_SDK_DIR", DEFAULT_SDK_DIR))
+        self.serial = (serial or os.environ.get("ORBBEC_SERIAL") or "").strip()
         if bridge_path is not None:
             self._bridge_path = Path(bridge_path)
         elif os.environ.get("ORBBEC_DEPTH_BRIDGE"):
@@ -173,6 +175,8 @@ class DepthCamera:
                     f"找不到深度桥接可执行文件: {self._bridge_path}；请先执行 bash native/build_depth.sh")
             cmd = [str(self._bridge_path), "--width", str(self.width), "--height", str(self.height),
                    "--fps", str(self.fps), "--quality", str(self.quality), "--align", self.align]
+            if self.serial:
+                cmd += ["--serial", self.serial]
             env = os.environ.copy()
             sdk_lib = self._sdk_dir / "SDK" / "lib"
             old = env.get("LD_LIBRARY_PATH", "")
@@ -399,7 +403,7 @@ def _check(args: argparse.Namespace) -> int:
     out_dir = Path(args.save_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cam = DepthCamera(width=args.width, height=args.height, fps=args.fps,
-                      bridge_path=args.bridge, align=args.align)
+                      bridge_path=args.bridge, align=args.align, serial=getattr(args, 'serial', None))
     try:
         intr = cam.start()
         print("=== 彩色内参（深度已对齐到此像素坐标） ===")
@@ -448,6 +452,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--align", default="sw", choices=["sw", "none"])
     parser.add_argument("--bridge", default=None, help="桥接路径（默认 native/build/orbbec_depth_bridge）")
+    parser.add_argument("--serial", default=None, help="按序列号选相机（多相机时）")
     parser.add_argument("--save-dir", default=str(_PROJECT_ROOT / "debug" / "depth_check"),
                         help="自检图片保存目录")
     return parser

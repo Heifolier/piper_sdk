@@ -99,6 +99,7 @@ class OrbbecCamera:
         *,
         quality: int = 95,
         bridge_path: str | os.PathLike[str] | None = None,
+        serial: str | None = None,
         sdk_dir: str | os.PathLike[str] | None = None,
         start_timeout: float = 20.0,
     ) -> None:
@@ -114,6 +115,7 @@ class OrbbecCamera:
         self.width, self.height, self.fps, self.quality = width, height, fps, quality
         self._sdk_dir = Path(sdk_dir) if sdk_dir else Path(
             os.environ.get("ORBBEC_SDK_DIR", DEFAULT_SDK_DIR))
+        self.serial = (serial or os.environ.get("ORBBEC_SERIAL") or "").strip()
         if bridge_path is not None:
             self._bridge_path = Path(bridge_path)
         elif os.environ.get("ORBBEC_BRIDGE"):
@@ -346,7 +348,7 @@ def _check(args: argparse.Namespace) -> int:
     out_dir = Path(args.save_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cam = OrbbecCamera(width=args.width, height=args.height, fps=args.fps,
-                       bridge_path=args.bridge)
+                       bridge_path=args.bridge, serial=args.serial)
     try:
         intr = cam.start()
         print("=== 内参（实测） ===")
@@ -382,6 +384,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--bridge", default=None, help="桥接路径（默认 native/build/orbbec_bridge）")
+    parser.add_argument("--serial", default=None, help="按序列号选相机（多相机时）")
     parser.add_argument("--save-dir", default=str(_PROJECT_ROOT / "debug" / "cam_check"),
                         help="自检图片保存目录")
     return parser
