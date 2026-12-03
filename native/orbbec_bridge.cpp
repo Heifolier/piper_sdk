@@ -296,7 +296,7 @@ int main(int argc, char **argv) {
     if (opt.listDevices || !opt.serial.empty()) {
       devCtx = std::make_shared<ob::Context>();
       auto devList = devCtx->queryDeviceList();
-      const uint32_t n = devList ? devList->getCount() : 0;
+      const uint32_t n = devList ? devList->deviceCount() : 0;
       if (opt.listDevices) {
         std::string js = "{\"ok\":true,\"devices\":[";
         for (uint32_t i = 0; i < n; ++i) {
@@ -321,18 +321,10 @@ int main(int argc, char **argv) {
         return 0;
       }
       std::shared_ptr<ob::Device> chosenDev;
-      for (uint32_t i = 0; i < n; ++i) {
-        auto d = devList->getDevice(i);
-        std::string sn = "unknown";
-        try {
-          if (auto info = d->getDeviceInfo())
-            sn = info->serialNumber() ? info->serialNumber() : sn;
-        } catch (...) {
-        }
-        if (sn == opt.serial) {
-          chosenDev = d;
-          break;
-        }
+      try {
+        chosenDev = devList->getDeviceBySN(opt.serial.c_str());
+      } catch (...) {
+        chosenDev = nullptr;
       }
       if (!chosenDev) throw std::runtime_error("找不到序列号为 " + opt.serial + " 的相机");
       pipeHolder = std::make_shared<ob::Pipeline>(chosenDev);
