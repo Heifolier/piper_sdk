@@ -161,15 +161,15 @@ def main() -> int:
         cmd.hold(seconds=0.4, speed=args.speed)
         print("[grasp] 打开夹爪 → 移动到接近点 ...")
         cmd.gripper(100.0, effort=800)
-        cmd.move_pose_servo(pose_approach, speed_percent=args.speed)
+        cmd.move_pose_servo(*pose_approach, speed_percent=args.speed)
         print("[grasp] 下降到抓取点 ...")
-        cmd.move_pose_servo(pose_grasp, speed_percent=max(5, args.speed - 4))
+        cmd.move_pose_servo(*pose_grasp, speed_percent=max(5, args.speed - 4))
         print("[grasp] 合夹爪 ...")
         cmd.gripper(0.0, effort=900)
         import time as _t
         _t.sleep(0.8)
         print("[grasp] 抬升 ...")
-        cmd.move_pose_servo(pose_lift, speed_percent=args.speed)
+        cmd.move_pose_servo(*pose_lift, speed_percent=args.speed)
         print("[grasp] 完成：抬升后请检查物体是否被夹住（夹爪开度）")
         st2 = cmd.read_state()
         if st2 is not None:
