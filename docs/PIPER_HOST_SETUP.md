@@ -1,0 +1,68 @@
+# 第二台主机（piper / wjh@192.168.20.149）配置记录
+
+> 这台主机接两只 PiPER X（左臂带夹爪 can1、右臂带示教手柄 can0），
+> 用途：独立的双臂示教采集 + 陈阳的 3D 控制台 + （后续）双相机视觉。
+
+## 1. 基础环境
+
+| 项 | 配置 |
+|---|---|
+| 系统 | Ubuntu 22.04.5，Python 3.10.12 |
+| 代码仓库 | `~/handeye_calibration`（git clone 自 GitHub，可 `git pull` 更新） |
+| Python 依赖 | numpy 1.26.4、scipy、pyyaml、**piper_sdk 0.7.0a1**、**pinocchio 4.1.0（pin）** |
+| 网络 | WiFi `192.168.20.149`（公司网）；有线 `192.168.250.81`（设备网，暂未用） |
+
+## 2. CAN 映射（**与 robot 主机相反！**）
+
+| CAN | 角色 |
+|---|---|
+| **can0** | **右臂**（示教手柄，leader / master） |
+| **can1** | **左臂**（夹爪，follower / slave） |
+
+环境变量（已写入 `~/.bashrc` / `~/.profile`）：
+
+```bash
+export PIPER_ALLOWED_CAN=can0,can1
+export PIPER_LEADER_CAN=can0
+export PIPER_FOLLOWER_CAN=can1
+```
+
+## 3. CAN 自动拉起
+
+- 开机：`piper-can.service`（enabled）
+- 插拔 USB-CAN：`/etc/udev/rules.d/99-piper-can.rules` → 自动执行 `/usr/local/bin/piper-can-up.sh`
+- 手动：`sudo /usr/local/bin/piper-can-up.sh`
+
+## 4. 我们的工程（handeye_calibration）
+
+```bash
+cd ~/handeye_calibration
+PIPER_ALLOWED_CAN=can0,can1 python3 scripts/robot_check.py --can can1   # 只读自检
+PIPER_LEADER_CAN=can0 PIPER_FOLLOWER_CAN=can1 bash scripts/teleop_collect.sh   # 示教采集
+```
+
+> 相机未装时采集脚本自动不录像。
+
+## 5. 陈阳的 3D 控制台（ychen23/PIPER）
+
+已从 robot 主机拷贝代码到 `~/PIPER`（已排除日志/备份），并安装 pinocchio。
+
+```bash
+cd ~/PIPER
+./run_local.sh          # 默认 slave=can1(左臂)、master=can0(右臂)，端口 8765
+```
+
+- 浏览器访问（从本机端口转发）：
+  ```bash
+  ssh -N -L 8765:127.0.0.1:8765 piper
+  # 打开 http://127.0.0.1:8765
+  ```
+- 只读启动；点【使能/开始】才会控制 can1（左臂）——**与我们的采集脚本互斥**
+- 界面只认 `127.0.0.1:8765`（端口必须一致）
+
+## 6. 待办
+
+- [ ] 第三视角相机安装后：从 robot 主机拷 OrbbecSDK、加双相机支持、双路录像
+- [ ] 腕部相机手眼标定（棋盘格 10×7 / 30mm）
+- [ ] 第三视角外参标定
+- [ ] 正式采集数据集
