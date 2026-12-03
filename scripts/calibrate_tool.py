@@ -42,6 +42,10 @@ def rpy_zyx_to_matrix(rx: float, ry: float, rz: float) -> np.ndarray:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--can", default=None,
+                    help="机械臂 CAN（默认取环境变量 PIPER_CAN，否则 can0；本机夹爪臂是 can1）")
+    ap.add_argument("--camera-serial", default=None,
+                    help="腕部相机序列号（默认取环境变量 ORBBEC_SERIAL）")
     ap.add_argument("--object-mode", choices=["vision", "manual"], default="vision")
     ap.add_argument("--object-xyz", nargs=3, type=float, default=None,
                     help="夹持点(基座系 mm)，--object-mode manual 时用")
@@ -53,7 +57,8 @@ def main() -> int:
 
     from drivers.piper_robot import PiperRobot
 
-    arm = PiperRobot(can="can0", poll_hz=200)
+    can = args.can or os.environ.get("PIPER_CAN") or "can0"
+    arm = PiperRobot(can=can, poll_hz=200)
     arm.start()
     try:
         time.sleep(0.4)
@@ -82,7 +87,8 @@ def main() -> int:
 
             cfg_v = load_config()
             T_EC = load_handeye("results/handeye.yaml")
-            cam = DepthCamera(640, 480, 30)
+            serial = args.camera_serial or os.environ.get("ORBBEC_SERIAL") or ""
+            cam = DepthCamera(640, 480, 30, serial=serial or None)
             intr = cam.start()
             best = None
             try:
