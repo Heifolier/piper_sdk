@@ -64,6 +64,26 @@ def _state_json(st):
     )
 
 
+def cmd_reset(_a) -> int:
+    """清除机械臂 0x04 限位锁定（ResetPiper）。"""
+    from piper_sdk import C_PiperInterface_V2
+
+    can = os.environ.get("PIPER_CAN") or "can1"
+    p = C_PiperInterface_V2(can_name=can)
+    p.ConnectPort(piper_init=False)
+    time.sleep(0.8)
+    before = p.GetArmStatus().arm_status.arm_status
+    try:
+        p.ResetPiper()
+    except Exception as exc:  # noqa: BLE001
+        out(ok=False, error="ResetPiper 失败: " + str(exc)[:100])
+        return 1
+    time.sleep(2.0)
+    after = p.GetArmStatus().arm_status.arm_status
+    out(ok=True, before=hex(before), after=hex(after))
+    return 0
+
+
 def cmd_pose(_a) -> int:
     arm = _arm()
     try:
@@ -326,6 +346,9 @@ def main() -> int:
 
     p = sub.add_parser("pose")
     p.set_defaults(func=cmd_pose)
+
+    p = sub.add_parser("reset")
+    p.set_defaults(func=cmd_reset)
 
     p = sub.add_parser("look")
     p.add_argument("--cam", choices=["wrist", "ext"], default="wrist")
