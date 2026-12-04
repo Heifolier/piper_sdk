@@ -109,8 +109,11 @@ def recover_joint_limits(arm: Any, *, speed: int | None = None,
             time.sleep(0.02)
     except (MotionSafetyError, MotionTimeout) as exc:
         arm._stop_stream()
-        print(f"[恢复失败] {exc} → 回待机", flush=True)
-        arm.standby()
+        print(f"[恢复失败] {exc} → 保持使能原地不动（不失能，防掉臂）", flush=True)
+        try:
+            arm._hold_current_pose()
+        except Exception:
+            pass
         raise
     finally:
         arm._stop_stream()

@@ -249,7 +249,7 @@ def main() -> int:
         st2 = cmd.read_state()
         if st2 is not None:
             print("[grasp] 夹爪开度: %.1f mm（>10mm 可能夹到物体；≈0 说明空抓）" % (st2.gripper_mm or -1))
-        cmd.standby()
+        # 不再调用 standby：保持电机使能，避免高位掉臂
     finally:
         try:
             cmd.close(standby=False)
