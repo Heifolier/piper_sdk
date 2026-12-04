@@ -244,7 +244,7 @@ def cmd_move(a) -> int:
         out(ok=True, moved=True, **_state_json(st2))
     finally:
         try:
-            cmd.standby()
+            # 不调用 standby：电机保持使能，避免高位掉臂
         except Exception:  # noqa: BLE001
             pass
         cmd.close(standby=False)
@@ -271,7 +271,7 @@ def cmd_jmove(a) -> int:
         out(ok=True, moved=True, **_state_json(st))
     finally:
         try:
-            cmd.standby()
+            # 不调用 standby：电机保持使能，避免高位掉臂
         except Exception:  # noqa: BLE001
             pass
         cmd.close(standby=False)
@@ -301,7 +301,7 @@ def cmd_grip(a) -> int:
         out(ok=True, cmd=a.cmd, note=err, gripper_mm=round(st2.gripper_mm, 2))
     finally:
         try:
-            cmd.standby()
+            # 不调用 standby：电机保持使能，避免高位掉臂
         except Exception:  # noqa: BLE001
             pass
         cmd.close(standby=False)
@@ -336,7 +336,7 @@ def cmd_park(a) -> int:
         out(ok=True, **_state_json(st2))
     finally:
         try:
-            cmd.standby()
+            # 不调用 standby：电机保持使能，避免高位掉臂
         except Exception:  # noqa: BLE001
             pass
         cmd.close(standby=False)
