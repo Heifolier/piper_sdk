@@ -251,6 +251,33 @@ def cmd_move(a) -> int:
     return 0
 
 
+def cmd_jmove(a) -> int:
+    """关节空间移动到目标关节角（避免笛卡尔路径撞限位）。"""
+    from robot import recover_joint_limits
+
+    cmd = _commander()
+    try:
+        cmd.connect()
+        cmd.reset_abort()
+        cmd.enable()
+        try:
+            recover_joint_limits(cmd, speed=5)
+        except Exception:  # noqa: BLE001
+            pass
+        cmd.hold(seconds=0.3, speed=8)
+        cmd.move_joints([float(v) for v in a.joints], speed_percent=int(a.speed))
+        time.sleep(0.3)
+        st = cmd.read_state()
+        out(ok=True, moved=True, **_state_json(st))
+    finally:
+        try:
+            cmd.standby()
+        except Exception:  # noqa: BLE001
+            pass
+        cmd.close(standby=False)
+    return 0
+
+
 def cmd_grip(a) -> int:
     cmd = _commander()
     try:
@@ -375,6 +402,11 @@ def main() -> int:
     p.add_argument("--rpy", nargs=3, type=float, default=None)
     p.add_argument("--speed", type=int, default=8)
     p.set_defaults(func=cmd_move)
+
+    p = sub.add_parser("jmove")
+    p.add_argument("--joints", nargs=6, type=float, required=True)
+    p.add_argument("--speed", type=int, default=8)
+    p.set_defaults(func=cmd_jmove)
 
     p = sub.add_parser("grip")
     p.add_argument("--cmd", choices=["open", "close"], required=True)
