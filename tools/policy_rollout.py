@@ -30,6 +30,46 @@ from robot import PiperCommander, recover_joint_limits  # noqa: E402
 from benchmarks.piper_real import vla as vla_bridge  # noqa: E402
 
 
+class QueueWriter(threading.Thread):
+    """从队列取帧写 mp4（腕部相机由主线程提供帧，避免重复打开设备）。"""
+
+    def __init__(self, path: Path, label: str, fps: int = 12):
+        super().__init__(daemon=True)
+        import queue
+        self.q: "queue.Queue" = queue.Queue(maxsize=240)
+        self.path, self.label, self.fps = path, label, fps
+        self.stop_flag = threading.Event()
+        self.frames = 0
+
+    def push(self, bgr):
+        try:
+            self.q.put_nowait(bgr)
+        except Exception:
+            pass
+
+    def run(self):
+        w = None
+        while not self.stop_flag.is_set() or not self.q.empty():
+            try:
+                bgr = self.q.get(timeout=0.5)
+            except Exception:
+                continue
+            fr = bgr.copy()
+            cv2.putText(fr, f"{self.label} {time.strftime('%H:%M:%S')}", (10, 26),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+            if w is None:
+                h, wd = fr.shape[:2]
+                w = cv2.VideoWriter(str(self.path), cv2.VideoWriter_fourcc(*"mp4v"), self.fps, (wd, h))
+            w.write(fr)
+            self.frames += 1
+        if w is not None:
+            w.release()
+
+    def stop(self):
+        self.stop_flag.set()
+        self.join(timeout=8)
+
+
 class Recorder(threading.Thread):
     def __init__(self, serial: str, path: Path, label: str):
         super().__init__(daemon=True)
@@ -89,9 +129,10 @@ def main() -> int:
         return 2
     print("backend:", backend.describe(), flush=True)
 
-    rec_w = Recorder(a.wrist_serial, out / "wrist.mp4", "WRIST")
+    wr_w = QueueWriter(out / "wrist.mp4", "WRIST")
+    wr_w.start()
     rec_e = Recorder(a.ext_serial, out / "ext.mp4", "EXT")
-    rec_w.start(); rec_e.start()
+    rec_e.start()
     time.sleep(1.0)
 
     cam = DepthCamera(640, 480, 30, serial=a.wrist_serial)
@@ -121,6 +162,7 @@ def main() -> int:
                 log["steps"].append({"i": i, "error": "camera timeout"})
                 break
             bgr = frame[0]
+            wr_w.push(bgr)
             t0 = time.time()
             try:
                 chunk = backend.infer(bgr, st)
@@ -157,11 +199,11 @@ def main() -> int:
             cmd.close(standby=False)   # 保持使能，不失能
         except Exception:
             pass
-        rec_w.stop(); rec_e.stop()
+        wr_w.stop(); rec_e.stop()
 
     (out / "log.json").write_text(json.dumps(log, ensure_ascii=False, indent=1))
     print(json.dumps({"ok": log.get("ok"), "steps": len(log["steps"]),
-                      "wrist_frames": rec_w.frames, "ext_frames": rec_e.frames,
+                      "wrist_frames": wr_w.frames, "ext_frames": rec_e.frames,
                       "out": str(out)}, ensure_ascii=False))
     return 0 if log.get("ok") else 1
 
