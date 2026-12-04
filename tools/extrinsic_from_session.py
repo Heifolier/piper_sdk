@@ -127,6 +127,9 @@ def main() -> int:
     K_e = np.array([[ie.fx, 0, ie.cx], [0, ie.fy, ie.cy], [0, 0, 1.0]])
     d_e = np.array([ie.k1, ie.k2, ie.p1, ie.p2, ie.k3], dtype=float)
     ok, corners, meta = detect(frame, BOARD)
+    if ok and corners is not None:
+        # 标定会话里存的角点顺序与 detect() 相反（实测），统一成会话约定
+        corners = corners[::-1].copy()
     if not ok or corners is None:
         print("[extrinsic] 第三视角看不到完整标定板（角点 %s/70）" % meta.get("n"))
         cv2.imwrite(str(ROOT / "debug" / "ext_view.jpg"), frame)
