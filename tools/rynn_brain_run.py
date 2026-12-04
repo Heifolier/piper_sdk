@@ -150,9 +150,10 @@ def main() -> int:
                                      data={"primitive": prim})
             res = adapter.step(action)
             native = getattr(getattr(res, "observation", None), "native", {})
+            native_json = json.dumps(native, ensure_ascii=False, default=str)
             log["steps"].append({"i": i, "primitive": prim,
                                  "terminated": getattr(res, "terminated", None),
-                                 "native": json.loads(json.dumps(native, default=str))[:2000]})
+                                 "native": native_json[:2000]})
             print(f"[{i}] {prim}: terminated={getattr(res,'terminated',None)} "
                   f"native={json.dumps(native, ensure_ascii=False, default=str)[:200]}", flush=True)
             if getattr(res, "terminated", False):
