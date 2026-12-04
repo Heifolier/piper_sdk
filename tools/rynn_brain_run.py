@@ -146,7 +146,8 @@ def main() -> int:
 
     for i, prim in enumerate(seq):
         try:
-            action = SimpleNamespace(primitive=prim, step_index=i)
+            action = SimpleNamespace(primitive=prim, step_index=i,
+                                     data={"primitive": prim})
             res = adapter.step(action)
             native = getattr(getattr(res, "observation", None), "native", {})
             log["steps"].append({"i": i, "primitive": prim,
