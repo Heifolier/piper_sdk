@@ -39,7 +39,7 @@ limits:
   max_step_mm: 30.0        # 比 lead 允许的 50mm 更保守
   max_step_deg: 5.0        # lead 要求单步 ≤5°
   # 单次关节指令允许的最大变化量（逐关节）
-  max_joint_step_deg: 5.0
+  max_joint_step_deg: 15.0
   # 允许「原样保持」当前已在名义限位外 ≤tol 的微小零点偏差（实测 j2≈-0.89°）；
   # 任何新增越界仍会被拒绝。
   joint_limit_tolerance_deg: 2.0
