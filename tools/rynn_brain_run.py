@@ -95,7 +95,14 @@ def main() -> int:
 
     provider = make_piper_real_benchmark()
     base_task = make_task(0)
-    task = dataclasses.replace(base_task, instruction=a.task)
+    try:                                  # pydantic 模型
+        task = base_task.model_copy(update={"instruction": a.task})
+    except Exception:                     # 普通 dataclass / 其它
+        try:
+            task = dataclasses.replace(base_task, instruction=a.task)
+        except Exception:
+            base_task.instruction = a.task
+            task = base_task
     ep = a.episode_id or f"rynn-{int(time.time())}"
     log: dict = {"episode": ep, "task": a.task, "steps": [], "ok": False}
     print("== 启动 episode ==", flush=True)
