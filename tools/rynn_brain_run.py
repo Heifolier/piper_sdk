@@ -81,6 +81,8 @@ def main() -> int:
     ap.add_argument("--task", default="put the two medicine boxes into the basket")
     ap.add_argument("--objects", default="the white medicine box")
     ap.add_argument("--max-steps", type=int, default=12)
+    ap.add_argument("--no-vla", action="store_true",
+                    help="计划里不插入 vla_step（π0.5 零样本会乱动，先保任务成功率）")
     ap.add_argument("--episode-id", default="")
     a = ap.parse_args()
 
@@ -139,6 +141,12 @@ def main() -> int:
             seq.append("place")
         elif any(k in line for k in ("move", "move to", "approach", "reach")):
             seq.append("vla_step")
+    if a.no_vla:
+        seq = [p for p in seq if p != "vla_step"]
+        if "pick" not in seq:
+            seq.insert(1, "pick")
+        if "place" not in seq:
+            seq.append("place")
     seq = seq[: max(1, a.max_steps)]
     print("执行序列:", seq, flush=True)
 
