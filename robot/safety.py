@@ -237,6 +237,10 @@ class SafetyLimits:
                 return False
         try:
             if self.tcp_z(pose) < self.tcp_clearance_mm:
+                # 仅供“从低姿态恢复”的人工确认场景放行：PIPER_BYPASS_TCP_GUARD=1
+                import os as _os
+                if _os.environ.get("PIPER_BYPASS_TCP_GUARD") == "1":
+                    return True
                 return False
         except Exception:  # noqa: BLE001 - 姿态非法时按不安全处理
             return False
