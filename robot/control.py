@@ -241,6 +241,36 @@ class PiperCommander:
             self._stream.check()
 
     # ================= 使能 / 待机 / 模式 =================
+    def clear_fault_joint_hold(self, rounds: int = 30) -> bool:
+        """用"关节空间保持当前位姿"的方式解锁 0x04（目标超限锁存）。
+
+        实测：0x04 时发位姿指令会立刻再次触发锁存，必须用关节指令（MOVE J）把
+        当前关节作为目标连续下发，才能把固件内的"目标超限"状态清掉。
+        返回是否解锁成功（arm_status 回到 0x00）。
+        """
+        if self.dry_run:
+            self._log_plan("clear_fault_joint_hold()")
+            return True
+        if not self._connected or self._piper is None:
+            raise MotionSafetyError("CAN 未连接，无法解锁")
+        st = self._require_state()
+        if st.arm_status != 0x04:
+            return True
+        cur = st.joints_deg
+        self._piper.MotionCtrl_1(0x00, 0x00, 0x00)
+        time.sleep(0.2)
+        self._piper.ResetPiper()
+        time.sleep(1.0)
+        self._piper.MotionCtrl_2(0x01, 0x01, 5, 0x00)
+        time.sleep(0.3)
+        for _ in range(max(1, rounds)):
+            cur = self._require_state().joints_deg
+            self._piper.JointCtrl(*[int(v * 1000) for v in cur])
+            time.sleep(0.1)
+            if self._require_state().arm_status == 0x00:
+                return True
+        return self._require_state().arm_status == 0x00
+
     def enable(self, timeout_s: Optional[float] = None) -> dict[str, Any]:
         """使能全部电机（EnablePiper 轮询直到反馈确认）。不切换运动模式。"""
         timeout = self.safety.check_timeout(
@@ -253,6 +283,10 @@ class PiperCommander:
             raise MotionSafetyError("机械臂处于急停状态，拒绝使能")
         # 0x04=TARGET_POS_EXCEEDS_LIMIT 会锁存，挡住使能/运动。先用"关节目标夹回限位内"
         # 的有效关节指令解锁（实测 0.1~0.3s 即可，不需要断电/复位）。
+        if st.arm_status == 0x04:
+            self._log_plan("arm_status=0x04（目标超限锁存）→ 关节保持解锁")
+            if self.clear_fault_joint_hold():
+                st = self._require_state()
         if st.arm_status == 0x04:
             self._log_plan("arm_status=0x04（目标超限锁存）→ 发关节指令回限位内解锁")
             assert self._piper is not None
