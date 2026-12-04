@@ -122,6 +122,7 @@ def main() -> int:
     if a.vla_loop:
         # ---------------- 纯 VLA 架构：大脑 prompt -> π0.5 执行 -> 观察 ----------------
         print("== 纯 VLA 循环（大脑 prompt → π0.5 → 执行 → 再问大脑）==", flush=True)
+        from types import SimpleNamespace
         import os as _os
         for i in range(a.max_steps):
             frame = adapter.cam.read(timeout=3.0)
