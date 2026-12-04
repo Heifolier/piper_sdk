@@ -265,7 +265,7 @@ def cmd_jmove(a) -> int:
         except Exception:  # noqa: BLE001
             pass
         cmd.hold(seconds=0.3, speed=8)
-        cmd.move_joints([float(v) for v in a.joints], speed_percent=int(a.speed))
+        cmd.move_joints([float(v) for v in a.joints], speed=int(a.speed))
         time.sleep(0.3)
         st = cmd.read_state()
         out(ok=True, moved=True, **_state_json(st))
