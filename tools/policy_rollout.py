@@ -187,6 +187,7 @@ def main() -> int:
     ap.add_argument("--speed", type=int, default=8)
     ap.add_argument("--instruction", default="put the medicine box into the basket")
     ap.add_argument("--out-dir", default="/home/wjh/handeye_calibration/debug/policy_zs")
+    ap.add_argument("--dry-run", action="store_true", help="只推理+解码，不动机械臂")
     ap.add_argument("--wrist-serial", default="CC1Z862006E")
     ap.add_argument("--ext-serial", default="CC1V862001H")
     a = ap.parse_args()
@@ -211,18 +212,27 @@ def main() -> int:
     grabber.start()
     time.sleep(1.0)
     cmd = PiperCommander(config="/home/wjh/handeye_calibration/configs/robot_control.yaml", can="can1")
+
+    class _FakeState:
+        """dry-run 用：假定机械臂停在观察位。"""
+        joints_deg = [2.0, -2.0, 2.0, 36.0, 1.0, 2.0]
+        gripper_mm = 69.3
+        x_mm, y_mm, z_mm = 350.0, 0.0, 430.0
+        rx_deg, ry_deg, rz_deg = -149.3, -2.2, -93.3
     log = {"instruction": a.instruction, "steps": [], "ok": True}
     _last_dt = 0.0
     try:
-        cmd.connect()
-        cmd.reset_abort()
-        cmd.enable()
-        try:
-            recover_joint_limits(cmd, speed=5)
-        except Exception:
-            pass
-        cmd.hold(seconds=0.3, speed=8)
-        st0 = cmd.read_state()
+        if not a.dry_run:
+            cmd.connect()
+            cmd.reset_abort()
+            cmd.enable()
+        if not a.dry_run:
+            try:
+                recover_joint_limits(cmd, speed=5)
+            except Exception:
+                pass
+            cmd.hold(seconds=0.3, speed=8)
+        st0 = cmd.read_state() if not a.dry_run else _FakeState()
         j = list(st0.joints_deg)
         # 关键：j4/j5 余量不足时策略很容易把关节顶到 ±90 硬件限位（0x04 锁）
         if abs(j[3]) > 70.0 or abs(j[4]) > 70.0:
@@ -230,10 +240,11 @@ def main() -> int:
                 f"关节余量不足：j4={j[3]:.1f}° j5={j[4]:.1f}°（要求 |·|<=70°）。"
                 "请先执行 tools/robot_ops.py park --x 260 --y 0 --z 230 把姿态摆到限位余量大的位置再跑。")
         print("关节余量检查: j4=%.1f j5=%.1f OK" % (j[3], j[4]), flush=True)
-        cmd.gripper(100.0, effort=400)
+        if not a.dry_run:
+            cmd.gripper(100.0, effort=400)
 
         for i in range(a.steps):
-            st = cmd.read_state()
+            st = _FakeState() if a.dry_run else cmd.read_state()
             bgr = grabber.grab(timeout_s=2.0)
             if bgr is None:
                 log["steps"].append({"i": i, "error": "camera timeout"})
@@ -259,7 +270,7 @@ def main() -> int:
             # 逐动作执行，每步后监控 j4/j5，接近 ±90 硬件限位立即停（0x04=电机断电=掉臂）
             res = {}
             _t_exec0 = time.time()
-            for _act in actions[: a.horizon]:
+            for _act in actions[: (a.horizon if not a.dry_run else 0)]:
                 res = vla_bridge.execute_actions(cmd, [_act], speed=a.speed, horizon=1)
                 _sj = list(cmd.read_state().joints_deg)
                 if abs(_sj[3]) > 78.0 or abs(_sj[4]) > 78.0:
@@ -268,7 +279,7 @@ def main() -> int:
                         % (_sj[3], _sj[4]))
             if actions[: a.horizon]:
                 _last_dt = (time.time() - _t_exec0) / max(1, len(actions[: a.horizon]))
-            st2 = cmd.read_state()
+            st2 = _FakeState() if a.dry_run else cmd.read_state()
             rec = {
                 "i": i, "infer_s": round(time.time() - t0, 2),
                 "pose_before": [round(st.x_mm, 1), round(st.y_mm, 1), round(st.z_mm, 1)],
@@ -281,8 +292,8 @@ def main() -> int:
             print(json.dumps(rec, ensure_ascii=False)[:400], flush=True)
             cv2.imwrite(str(out / f"step_{i:02d}.jpg"), bgr)
             # 保持安全：若越界/限位异常会抛异常 → 交由外层处理
-        log["final_pose"] = [round(v, 1) for v in (
-            cmd.read_state().x_mm, cmd.read_state().y_mm, cmd.read_state().z_mm)]
+        _fs = _FakeState() if a.dry_run else cmd.read_state()
+        log["final_pose"] = [round(v, 1) for v in (_fs.x_mm, _fs.y_mm, _fs.z_mm)]
     except Exception as exc:  # noqa: BLE001
         log["ok"] = False
         log["error"] = f"{type(exc).__name__}: {exc}"
@@ -291,10 +302,11 @@ def main() -> int:
             grabber.stop()
         except Exception:
             pass
-        try:
-            cmd.close(standby=False)   # 保持使能，不失能
-        except Exception:
-            pass
+        if not a.dry_run:
+            try:
+                cmd.close(standby=False)   # 保持使能，不失能
+            except Exception:
+                pass
         wr_w.stop(); rec_e.stop()
 
     (out / "log.json").write_text(json.dumps(log, ensure_ascii=False, indent=1))
