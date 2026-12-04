@@ -317,8 +317,18 @@ class PiperCommander:
             for attempt in range(10):
                 self._piper.MotionCtrl_1(0x00, 0x00, 0x00)   # 关闭拖动示教
                 time.sleep(0.08)
-                self._piper.MotionCtrl_2(0x01, 0x00, 5, 0x00)  # CAN 控制，速度 5%
-                time.sleep(0.25)
+                self._piper.MotionCtrl_2(0x01, 0x00, 5, 0x00)  # CAN 控制，速度 5%（MOVE P）
+                time.sleep(0.15)
+                # 关键：立刻用"当前实测位姿"作为有效目标连续下发，覆盖固件里的旧目标，
+                # 否则切到 MOVE P 后固件会沿用历史超限目标而立刻重新置 0x04。
+                if self._piper is not None:
+                    for _ in range(6):
+                        cur0 = self._require_state()
+                        self._piper.EndPoseCtrl(int(cur0.x_mm*1000), int(cur0.y_mm*1000),
+                                                int(cur0.z_mm*1000), int(cur0.rx_deg*1000),
+                                                int(cur0.ry_deg*1000), int(cur0.rz_deg*1000))
+                        time.sleep(0.08)
+                time.sleep(0.2)
                 st = self._require_state()
                 if st.ctrl_mode == 0x01:
                     self._log_plan(f"已切到 CAN_CTRL（第 {attempt + 1} 次尝试）")
