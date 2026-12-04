@@ -215,6 +215,38 @@ class Harness:
         self.cmd.gripper(100.0, effort=400)
         return {"ok": True, "gripper_mm": 69.3}
 
+    def t_go_to_box(self, desc: str = "the medicine box"):
+        loc = self.t_locate(desc)
+        if not loc.get("ok"):
+            loc2 = self.t_locate("the white box")
+            if not loc2.get("ok"):
+                return loc
+            loc = loc2
+        xy = loc["xy_mm"]
+        grasp = self.flange_for(xy[0], xy[1], self.table_z * 1000.0 + 20.0)
+        self.t_move_to(grasp[0], grasp[1], 300.0)
+        return {"ok": True, "above_box_xy": xy, "flange": [round(v, 1) for v in grasp]}
+
+    def t_grasp_box(self, desc: str = "the medicine box"):
+        loc = self.t_locate(desc)
+        if not loc.get("ok"):
+            loc = self.t_locate("the white box")
+            if not loc.get("ok"):
+                return loc
+        xy = loc["xy_mm"]
+        grasp = self.flange_for(xy[0], xy[1], self.table_z * 1000.0 + 20.0)
+        self.t_move_to(grasp[0], grasp[1], 220.0)      # 先到上方
+        self.t_move_to(*grasp)                          # 下降到抓取高度
+        res = self.t_close()
+        if not res.get("grasped"):
+            self.t_open()
+            return {"ok": False, "error": "grasp empty", "gripper_mm": res.get("gripper_mm")}
+        st = self.cmd.read_state()
+        self.t_move_to(st.x_mm, st.y_mm, min(320.0, st.z_mm + 130.0))   # 抬升
+        st2 = self.cmd.read_state()
+        return {"ok": True, "gripper_mm": res.get("gripper_mm"),
+                "pose": [round(v, 1) for v in (st2.x_mm, st2.y_mm, st2.z_mm)]}
+
     def t_place_basket(self, xy=None):
         """把物体放到筐里：定位筐 → 移上方 → 释放 → 撤退。"""
         if xy is None:
@@ -255,18 +287,16 @@ class Harness:
             f"rx={st.rx_deg:.1f} ry={st.ry_deg:.1f} rz={st.rz_deg:.1f} "
             f"gripper={st.gripper_mm:.1f}mm joints={[round(v,1) for v in st.joints_deg]}\n"
             f"VLA (System 1) PROPOSES these EEF deltas:\n{proposal_txt}\n"
-            "AVAILABLE TOOLS:\n"
-            "  TOOL look\n"
-            "  TOOL locate <description>\n"
-            "  TOOL move_to <x_mm> <y_mm> <z_mm>\n"
-            "  TOOL descend <mm>\n"
-            "  TOOL lift <mm>\n"
-            "  TOOL close\n"
-            "  TOOL open\n"
-            "  TOOL place_basket\n"
-            "  TOOL done\n"
-            "Reply with ONE line only. Either 'APPROVE' to run the VLA proposal, 'REJECT' to skip it, "
-            "or 'TOOL <name> <args>' to act yourself. Do not explain."
+            "YOU MUST CHOOSE EXACTLY ONE option for the next step:\n"
+            "  1 = approve and run the VLA proposal\n"
+            "  2 = go_to_box   (move the gripper above the medicine box)\n"
+            "  3 = grasp_box   (descend, close the gripper, lift the box)\n"
+            "  4 = put_in_basket (carry the held box into the basket and release it)\n"
+            "  5 = look        (only observe again)\n"
+            "  6 = open        (open the gripper)\n"
+            "  7 = done        (the task is complete)\n"
+            "Choose the most useful option given the current image and state. "
+            "Reply with ONLY the single digit 1-7.\n"
         )
         t0 = time.time()
         out = rynn_call("/ask", {"image_b64": b64_jpg(ext), "question": ctx,
@@ -277,17 +307,22 @@ class Harness:
         self.s2_latency.append(latency)
         line = text.split("\n")[0].strip()
         up = line.upper()
-        if "TOOL" in up:
-            body = line[up.find("TOOL") + 4:].strip()
-            name = re.split(r"[\s,:]+", body)[0].lower()
-            rest = body[len(name):].strip()
-            nums = [float(x) for x in re.findall(r"-?\d+\.?\d*", rest)]
-            return {"kind": "tool", "tool": name, "args": rest, "nums": nums,
+        menu = {"1": ("approve", None), "2": ("tool", "go_to_box"),
+                "3": ("tool", "grasp_box"), "4": ("tool", "place_basket"),
+                "5": ("tool", "look"), "6": ("tool", "open"), "7": ("tool", "done")}
+        m = re.search(r"[1-7]", line)
+        if m:
+            kind, tool = menu[m.group(0)]
+            return {"kind": kind, "tool": tool, "args": "", "nums": [],
                     "raw": line[:200], "latency_s": round(latency, 2)}
-        if up.startswith("APPROVE"):
+        # 兼容模型直接说工具名
+        for name in ("go_to_box", "grasp_box", "place_basket", "look", "open", "done"):
+            if name in line.lower():
+                return {"kind": "tool", "tool": name, "args": "", "nums": [],
+                        "raw": line[:200], "latency_s": round(latency, 2)}
+        if "APPROVE" in up or "YES" in up:
             return {"kind": "approve", "raw": line[:200], "latency_s": round(latency, 2)}
-        if up.startswith("REJECT"):
-            return {"kind": "reject", "raw": line[:200], "latency_s": round(latency, 2)}
+        return {"kind": "reject", "raw": line[:200], "latency_s": round(latency, 2)}
         return {"kind": "reject", "raw": line[:200], "latency_s": round(latency, 2)}
 
     # ------------------------------------------------------------- tool call
@@ -297,6 +332,10 @@ class Harness:
             return {"ok": True, "done": True}
         if name == "look":
             return self.t_look()
+        if name == "go_to_box":
+            return self.t_go_to_box()
+        if name == "grasp_box":
+            return self.t_grasp_box()
         if name == "locate":
             desc = args
             for w in ("locate",):
