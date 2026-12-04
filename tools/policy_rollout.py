@@ -30,6 +30,54 @@ from robot import PiperCommander, recover_joint_limits  # noqa: E402
 from benchmarks.piper_real import vla as vla_bridge  # noqa: E402
 
 
+class WristGrabber(threading.Thread):
+    """独占腕部相机连续采帧，提供"最新帧"并推给写视频队列。"""
+
+    def __init__(self, serial: str):
+        super().__init__(daemon=True)
+        self.serial = serial
+        self.stop_flag = threading.Event()
+        self.latest = None
+        self.lock = threading.Lock()
+        self.error = None
+        self.cam = None
+        self.consumers = []      # QueueWriter 列表
+
+    def run(self):
+        try:
+            self.cam = DepthCamera(640, 480, 30, serial=self.serial)
+            self.cam.start()
+            while not self.stop_flag.is_set():
+                r = self.cam.read(timeout=1.0)
+                if r is None:
+                    continue
+                bgr = r[0]
+                with self.lock:
+                    self.latest = bgr
+                for c in self.consumers:
+                    c.push(bgr)
+        except Exception as exc:  # noqa: BLE001
+            self.error = f"{type(exc).__name__}: {exc}"
+
+    def grab(self, timeout_s: float = 2.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout_s:
+            with self.lock:
+                if self.latest is not None:
+                    return self.latest.copy()
+            time.sleep(0.03)
+        return None
+
+    def stop(self):
+        self.stop_flag.set()
+        self.join(timeout=8)
+        if self.cam is not None:
+            try:
+                self.cam.stop()
+            except Exception:
+                pass
+
+
 class QueueWriter(threading.Thread):
     """从队列取帧写 mp4（腕部相机由主线程提供帧，避免重复打开设备）。"""
 
@@ -135,8 +183,11 @@ def main() -> int:
     rec_e.start()
     time.sleep(1.0)
 
-    cam = DepthCamera(640, 480, 30, serial=a.wrist_serial)
-    cam.start()
+    grabber = WristGrabber(a.wrist_serial)
+    wr_w.consumers.append(wr_w)
+    grabber.consumers.append(wr_w)
+    grabber.start()
+    time.sleep(1.0)
     cmd = PiperCommander(config="/home/wjh/handeye_calibration/configs/robot_control.yaml", can="can1")
     log = {"instruction": a.instruction, "steps": [], "ok": True}
     try:
@@ -152,17 +203,10 @@ def main() -> int:
 
         for i in range(a.steps):
             st = cmd.read_state()
-            frame = None
-            for _ in range(8):
-                r = cam.read(timeout=1.2)
-                if r is not None:
-                    frame = r
-                    break
-            if frame is None:
+            bgr = grabber.grab(timeout_s=2.0)
+            if bgr is None:
                 log["steps"].append({"i": i, "error": "camera timeout"})
                 break
-            bgr = frame[0]
-            wr_w.push(bgr)
             t0 = time.time()
             try:
                 chunk = backend.infer(bgr, st)
@@ -171,6 +215,12 @@ def main() -> int:
                 log["ok"] = False
                 break
             actions = vla_bridge.decode_actions(chunk)
+            # 把单步"合成旋转"压到 3.0° 以内，避免触发安全层 5° 上限而中断
+            for _a in actions:
+                _rot = np.array([_a["drx"], _a["dry"], _a["drz"]], dtype=float)
+                _n = float(np.linalg.norm(_rot))
+                if _n > 3.0:
+                    _a["drx"], _a["dry"], _a["drz"] = (_rot * (3.0 / _n)).tolist()
             res = vla_bridge.execute_actions(cmd, actions, speed=a.speed, horizon=a.horizon)
             st2 = cmd.read_state()
             rec = {
@@ -192,7 +242,7 @@ def main() -> int:
         log["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         try:
-            cam.stop()
+            grabber.stop()
         except Exception:
             pass
         try:
