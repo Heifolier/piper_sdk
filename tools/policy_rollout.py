@@ -201,9 +201,9 @@ def main() -> int:
         st0 = cmd.read_state()
         j = list(st0.joints_deg)
         # 关键：j4/j5 余量不足时策略很容易把关节顶到 ±90 硬件限位（0x04 锁）
-        if abs(j[3]) > 75.0 or abs(j[4]) > 75.0:
+        if abs(j[3]) > 70.0 or abs(j[4]) > 70.0:
             raise RuntimeError(
-                f"关节余量不足：j4={j[3]:.1f}° j5={j[4]:.1f}°（要求 |·|<=75°）。"
+                f"关节余量不足：j4={j[3]:.1f}° j5={j[4]:.1f}°（要求 |·|<=70°）。"
                 "请先执行 tools/robot_ops.py park --x 260 --y 0 --z 230 把姿态摆到限位余量大的位置再跑。")
         print("关节余量检查: j4=%.1f j5=%.1f OK" % (j[3], j[4]), flush=True)
         cmd.gripper(100.0, effort=400)
@@ -228,7 +228,15 @@ def main() -> int:
                 _n = float(np.linalg.norm(_rot))
                 if _n > 1.5:
                     _a["drx"], _a["dry"], _a["drz"] = (_rot * (1.5 / _n)).tolist()
-            res = vla_bridge.execute_actions(cmd, actions, speed=a.speed, horizon=a.horizon)
+            # 逐动作执行，每步后监控 j4/j5，接近 ±90 硬件限位立即停（0x04=电机断电=掉臂）
+            res = {}
+            for _act in actions[: a.horizon]:
+                res = vla_bridge.execute_actions(cmd, [_act], speed=a.speed, horizon=1)
+                _sj = list(cmd.read_state().joints_deg)
+                if abs(_sj[3]) > 78.0 or abs(_sj[4]) > 78.0:
+                    raise RuntimeError(
+                        "j4/j5 逼近硬件限位（j4=%.1f j5=%.1f）→ 立即停止，避免 0x04 断电掉臂"
+                        % (_sj[3], _sj[4]))
             st2 = cmd.read_state()
             rec = {
                 "i": i, "infer_s": round(time.time() - t0, 2),
