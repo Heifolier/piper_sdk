@@ -138,6 +138,8 @@ def _pixel_to_base_wrist(u, v, z_off_mm=0.0):
     img, depth, intr = _open_cam("wrist")
     if depth is None:
         return None, None, None
+    u = int(round(float(u)))
+    v = int(round(float(v)))
     r = 4
     patch = depth[max(0, v - r):v + r + 1, max(0, u - r):u + r + 1].astype(np.float64)
     valid = patch[patch > 0]
