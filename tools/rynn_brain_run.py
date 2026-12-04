@@ -159,6 +159,8 @@ def main() -> int:
                 log["ok"] = True
                 break
         except Exception as exc:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
             log["steps"].append({"i": i, "primitive": prim, "error": str(exc)[:300]})
             print(f"[{i}] {prim}: 失败 {str(exc)[:160]}", flush=True)
             break
