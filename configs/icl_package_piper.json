@@ -1,0 +1,59 @@
+{
+  "meta": {
+    "name": "piper_piperx_medicine_box_to_basket",
+    "robot": "PiPER X single arm with gripper (can1), eye-in-hand DaBai DC1 RGB-D",
+    "second_camera": "fixed third-view Orbbec DC1 (CC1V862001H)",
+    "task": "put the medicine box on the white table into the woven basket",
+    "source": "successful real-robot episodes collected on 2026-12-04 (two-box pick-and-place, and RynnBrain-grounded grasp)",
+    "table_z_mm": -18.0,
+    "workspace_mm": {"x": [-550, 550], "y": [-550, 550], "z": [110, 560]},
+    "joint_soft_limits_deg": {"j4": [-80, 80], "j5": [-80, 80]},
+    "gripper": {"max_mm": 69.3, "grasp_effort": 400},
+    "tool_offset_mm": [-22.3, 33.2, 109.2],
+    "grasp_rpy_deg": [-149.3, -2.2, -93.3]
+  },
+
+  "task_guidance": [
+    "The object is a white medicine box lying flat on the white table; the target container is a brown woven basket on the same table.",
+    "Work sequence: observe -> move above the box -> descend to grasp height -> close gripper -> lift -> move above the basket -> descend -> open gripper -> retreat.",
+    "Grasp height: gripper centre about 20 mm above the table (table z = -18 mm), i.e. flange z about 111-120 mm when the gripper points down.",
+    "Approach height: 150-180 mm above the grasp pose; transfer height: flange z about 300 mm.",
+    "Only move while the wrist camera sees the object; if vision fails, look again instead of retrying blind.",
+    "Never let joints j4/j5 exceed +/-78 deg: the firmware latches 0x04 and cuts motor power (the arm can fall).",
+    "If the gripper reads about 0 mm it grasped nothing; open it, look again and retry with a small lateral offset."
+  ],
+
+  "motion_references": [
+    {
+      "episode": "two_boxes_into_basket_20261204_1532",
+      "success": true,
+      "grasp_point_mm": [382.5, 166.3, 6.0],
+      "approach_flange_mm": [354.3, 149.9, 300.0],
+      "grasp_flange_mm": [354.3, 149.9, 117.6],
+      "lift_flange_mm": [354.3, 149.9, 247.6],
+      "place_flange_mm": [435.3, -156.5, 291.6],
+      "gripper_after_close_mm": 54.5,
+      "note": "gripper opening close to the box width (50 mm) means the grasp succeeded"
+    },
+    {
+      "episode": "rynnbrain_grounded_grasp_20261204_1730",
+      "success": true,
+      "grasp_point_mm": [510.8, 87.8, 18.0],
+      "flange_target_mm": [482.6, 71.4, 129.6],
+      "gripper_after_close_mm": 30.8,
+      "note": "box located by RynnBrain /locate + table-plane intersection, then geometric grasp"
+    }
+  ],
+
+  "checks": [
+    "Grasp check: after closing, gripper opening between 20 and 65 mm indicates an object is held; below 5 mm means empty.",
+    "Place check: after opening above the basket, the box is no longer visible on the table area (check with a fresh look).",
+    "Final check: the wrist camera looking down into the basket shows the box inside."
+  ],
+
+  "recovery": [
+    "If gripper reads below 5 mm after closing: open, raise 60 mm, look again, shift 15 mm laterally and retry.",
+    "If the box is not detected: look from a higher pose (flange z about 350 mm) and retry.",
+    "If a joint approaches its limit: move the wrist back with a small rotation before continuing."
+  ]
+}
