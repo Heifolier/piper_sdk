@@ -107,6 +107,55 @@ class System2:
                 "reason": text[:120], "latency_s": round(time.time() - t0, 2), "raw": text}
 
 
+class System2Rynn:
+    """System 2 = RynnBrain 9B (/ask)。它只能输出自然语言，靠关键词解析决策。"""
+
+    def __init__(self, url: str = "http://127.0.0.1:18902", timeout: float = 90.0):
+        self.url = url
+        self.timeout = timeout
+        self.calls = 0
+        self.chars = 0
+
+    def review(self, bgr: np.ndarray, context: str) -> dict:
+        import base64
+        import urllib.request
+
+        ok, buf = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        img_b64 = base64.b64encode(buf.tobytes()).decode()
+        question = (
+            context
+            + "\nAnswer with ONE line only, starting with either APPROVE or REJECT, "
+              "then a short reason. Example: 'APPROVE moves toward the box'."
+        )
+        payload = {"image_b64": img_b64, "question": question, "max_new_tokens": 64}
+        t0 = time.time()
+        req = urllib.request.Request(self.url + "/ask",
+                                     data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                out = json.loads(r.read().decode())
+            text = (out.get("text") or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            return {"decision": "approve", "scale": 1.0, "done": False,
+                    "reason": f"rynn unavailable: {exc}"[:120],
+                    "latency_s": round(time.time() - t0, 2)}
+        self.calls += 1
+        self.chars += len(text)
+        head = text.split("\n")[0]
+        low = head.lower()
+        if "reject" in low or low.startswith("no"):
+            decision = "reject"
+        elif "modify" in low:
+            decision = "modify"
+        else:
+            decision = "approve"
+        done = any(k in low for k in ("done", "complete", "finished", "already in"))
+        return {"decision": decision, "scale": 1.0, "done": done,
+                "reason": head[:160], "latency_s": round(time.time() - t0, 2),
+                "raw": text[:300]}
+
+
 # ---------------------------------------------------------------- helpers
 def fmt_actions(actions: list[dict]) -> str:
     rows = []
@@ -129,6 +178,9 @@ def main() -> int:
     ap.add_argument("--wrist-serial", default="CC1Z862006E")
     ap.add_argument("--ext-serial", default="CC1V862001H")
     ap.add_argument("--s2-model", default=None)
+    ap.add_argument("--s2", default="rynn", choices=("rynn", "deepseek"),
+                    help="System 2 后端（默认 rynnbrain）")
+    ap.add_argument("--rynn-url", default="http://127.0.0.1:18902")
     a = ap.parse_args()
 
     out = Path(a.out_dir)
@@ -138,7 +190,12 @@ def main() -> int:
     if backend is None:
         print(json.dumps({"ok": False, "error": "PIPER_VLA_BACKEND 未配置"}))
         return 2
-    s2 = System2(model=a.s2_model)
+    if a.s2 == "rynn":
+        s2 = System2Rynn(url=a.rynn_url)
+        print("System 2 = RynnBrain", a.rynn_url, flush=True)
+    else:
+        s2 = System2(model=a.s2_model)
+        print("System 2 = DeepSeek", flush=True)
 
     cam_w = DepthCamera(640, 480, 30, serial=a.wrist_serial)
     cam_e = OrbbecCamera(width=640, height=480, fps=30, serial=a.ext_serial)
@@ -198,8 +255,8 @@ def main() -> int:
                    f"Decide: approve / modify(scale) / reject / done.")
             verdict = s2.review(ext_bgr, ctx)
             log["s2_calls"] += 1
-            log["in_tokens"] = s2.in_tokens
-            log["out_tokens"] = s2.out_tokens
+            log["in_tokens"] = getattr(s2, "in_tokens", 0)
+            log["out_tokens"] = getattr(s2, "out_tokens", 0)
             print(f"[{r}] π0.5 {infer_s:.2f}s | S2: {verdict.get('decision')} "
                   f"scale={verdict.get('scale')} done={verdict.get('done')} "
                   f"({verdict.get('latency_s')}s) {str(verdict.get('reason'))[:70]}", flush=True)
