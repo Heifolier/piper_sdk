@@ -31,7 +31,7 @@ FPS = 15
 
 
 def rpy_zyx_to_matrix(rx, ry, rz):
-    rx, ry, rz = math.radians([rx, ry, rz])
+    rx, ry, rz = [math.radians(v) for v in (rx, ry, rz)]
     Rx = np.array([[1, 0, 0], [0, math.cos(rx), -math.sin(rx)], [0, math.sin(rx), math.cos(rx)]])
     Ry = np.array([[math.cos(ry), 0, math.sin(ry)], [0, 1, 0], [-math.sin(ry), 0, math.cos(ry)]])
     Rz = np.array([[math.cos(rz), -math.sin(rz), 0], [math.sin(rz), math.cos(rz), 0], [0, 0, 1]])
