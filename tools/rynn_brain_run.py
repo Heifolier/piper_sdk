@@ -149,7 +149,10 @@ def main() -> int:
             action = SimpleNamespace(primitive=prim, step_index=i,
                                      data={"primitive": prim})
             res = adapter.step(action)
-            native = getattr(getattr(res, "observation", None), "native", {})
+            obs = getattr(res, "observation", None)
+            native = getattr(obs, "data", None)
+            if native is None:
+                native = getattr(obs, "native", {})
             native_json = json.dumps(native, ensure_ascii=False, default=str)
             log["steps"].append({"i": i, "primitive": prim,
                                  "terminated": getattr(res, "terminated", None),
