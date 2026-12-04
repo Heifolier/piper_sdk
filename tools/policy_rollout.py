@@ -28,6 +28,8 @@ import cv2  # noqa: E402
 from drivers.depth_camera import DepthCamera  # noqa: E402
 from robot import PiperCommander, recover_joint_limits  # noqa: E402
 from benchmarks.piper_real import vla as vla_bridge  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import droid_adapter  # noqa: E402
 
 
 class WristGrabber(threading.Thread):
@@ -125,6 +127,7 @@ class Recorder(threading.Thread):
         self.stop_flag = threading.Event()
         self.frames = 0
         self.error = None
+        self.latest = None      # 供观测使用（第三视角图）
 
     def run(self):
         try:
@@ -138,6 +141,7 @@ class Recorder(threading.Thread):
                     if f is None:
                         continue
                     bgr = f.bgr.copy()
+                    self.latest = bgr
                     cv2.putText(bgr, f"{self.label} {time.strftime('%H:%M:%S')}", (10, 26),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
                     if w is None:
@@ -155,6 +159,25 @@ class Recorder(threading.Thread):
     def stop(self):
         self.stop_flag.set()
         self.join(timeout=6)
+
+
+def _infer_with_obs(backend, obs) -> np.ndarray:
+    """直接向 openpi 服务发送规范观测（绕过框架里写死的 observation 构造）。"""
+    from benchmarks.piper_real import vla_msgpack as _vm  # noqa: F401
+
+    if backend.name != "openpi_ws":
+        # 非 openpi 后端：退化为框架默认路径
+        raise RuntimeError(f"后端 {backend.name} 不支持自定义观测")
+    backend._connect() if backend._ws is None else None
+    backend._ws.send(backend._packer.pack(obs))
+    resp = backend._ws.recv()
+    if isinstance(resp, str):
+        raise RuntimeError("policy server error: " + resp[:200])
+    data = _vm.unpackb(resp)
+    acts = np.asarray(data.get("actions"))
+    if acts.ndim == 1:
+        acts = acts[None, :]
+    return acts
 
 
 def main() -> int:
@@ -189,6 +212,7 @@ def main() -> int:
     time.sleep(1.0)
     cmd = PiperCommander(config="/home/wjh/handeye_calibration/configs/robot_control.yaml", can="can1")
     log = {"instruction": a.instruction, "steps": [], "ok": True}
+    _last_dt = 0.0
     try:
         cmd.connect()
         cmd.reset_abort()
@@ -214,15 +238,19 @@ def main() -> int:
             if bgr is None:
                 log["steps"].append({"i": i, "error": "camera timeout"})
                 break
+            ext_bgr = rec_e.latest
+            obs = droid_adapter.build_droid_obs(bgr, ext_bgr, st, a.instruction)
             t0 = time.time()
             try:
-                chunk = backend.infer(bgr, st)
+                chunk = _infer_with_obs(backend, obs)
             except Exception as exc:  # noqa: BLE001
                 log["steps"].append({"i": i, "error": f"infer: {exc}"})
                 log["ok"] = False
                 break
-            actions = vla_bridge.decode_actions(chunk)
-            # 把单步"合成旋转"压到 3.0° 以内，避免触发安全层 5° 上限而中断
+            # 控制频率补偿：策略按 ~15Hz；我们执行更慢时按实际周期放大增量
+            pace = float(np.clip(15.0 * _last_dt, 1.0, 6.0)) if _last_dt else 1.0
+            actions = droid_adapter.decode_droid_actions(chunk, pace_scale=pace)
+            # 把单步"合成旋转"压到 1.5° 以内，避免逼近关节硬件限位
             for _a in actions:
                 _rot = np.array([_a["drx"], _a["dry"], _a["drz"]], dtype=float)
                 _n = float(np.linalg.norm(_rot))
@@ -230,6 +258,7 @@ def main() -> int:
                     _a["drx"], _a["dry"], _a["drz"] = (_rot * (1.5 / _n)).tolist()
             # 逐动作执行，每步后监控 j4/j5，接近 ±90 硬件限位立即停（0x04=电机断电=掉臂）
             res = {}
+            _t_exec0 = time.time()
             for _act in actions[: a.horizon]:
                 res = vla_bridge.execute_actions(cmd, [_act], speed=a.speed, horizon=1)
                 _sj = list(cmd.read_state().joints_deg)
@@ -237,6 +266,8 @@ def main() -> int:
                     raise RuntimeError(
                         "j4/j5 逼近硬件限位（j4=%.1f j5=%.1f）→ 立即停止，避免 0x04 断电掉臂"
                         % (_sj[3], _sj[4]))
+            if actions[: a.horizon]:
+                _last_dt = (time.time() - _t_exec0) / max(1, len(actions[: a.horizon]))
             st2 = cmd.read_state()
             rec = {
                 "i": i, "infer_s": round(time.time() - t0, 2),
