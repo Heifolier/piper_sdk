@@ -88,6 +88,11 @@ class Harness:
             "grasp_rpy_deg", (-149.3, -2.2, -93.3)))
         self.R_grasp = rpy_zyx(*self.grasp_rpy)
         self.T_EC = load_handeye(str(ROOT / "results" / "handeye.yaml"))
+        _ext = yaml.safe_load((ROOT / "results" / "extrinsic_third.yaml").read_text())
+        self.T_BC2 = np.asarray(_ext["T_B_C2"], np.float64)   # 第三视角相机 → 基座
+        self.T_BG = np.asarray(_ext["T_B_G"], np.float64)     # 标定板（桌面）→ 基座
+        self.T_GB = np.linalg.inv(self.T_BG)
+        self.ext_intr = None
         self.s2_calls = 0
         self.s2_latency = []
         self.s1_calls = 0
@@ -128,6 +133,8 @@ class Harness:
         if fw is None or fe is None:
             raise RuntimeError("camera timeout")
         wrist, ext = fw[0], fe.bgr
+        if self.ext_intr is None:
+            self.ext_intr = self.cam_e.intrinsics
         if self.writer is None:
             self.writer = cv2.VideoWriter(str(self.a.out_dir / "ext.mp4"),
                                           cv2.VideoWriter_fourcc(*"mp4v"), 6,
@@ -155,6 +162,25 @@ class Harness:
             return None
         return o_B + t * dB
 
+    def pixel_to_base_ext(self, u, v):
+        """第三视角像素 → 射线 ∩ 标定板平面 → 基座坐标（稳定，全场景可见）。"""
+        intr = self.ext_intr
+        K = np.array([[intr.fx, 0, intr.cx], [0, intr.fy, intr.cy], [0, 0, 1.0]])
+        dist = np.array([intr.k1, intr.k2, intr.p1, intr.p2, intr.k3])
+        und = cv2.undistortPoints(np.array([[[u, v]]], np.float64), K, dist)
+        dC = np.array([und[0, 0, 0], und[0, 0, 1], 1.0])
+        dB = self.T_BC2[:3, :3] @ dC
+        oB = self.T_BC2[:3, 3]
+        dB_G = self.T_GB[:3, :3] @ dB
+        oG = self.T_GB[:3, :3] @ oB + self.T_GB[:3, 3]
+        if abs(dB_G[2]) < 1e-9:
+            return None
+        t = -oG[2] / dB_G[2]
+        if t <= 0:
+            return None
+        pG = oG + t * dB_G
+        return self.T_BG[:3, :3] @ pG + self.T_BG[:3, 3]
+
     # ----------------------------------------------------------------- tools
     def t_look(self, desc: str = ""):
         wrist, ext, st = self.observe()
@@ -167,13 +193,14 @@ class Harness:
 
     def t_locate(self, desc: str):
         wrist, ext, st = self.observe()
-        out = rynn_call("/locate", {"image_b64": b64_jpg(wrist), "description": desc})
+        # 用第三视角（固定、全场景）定位，比腕部视角稳定
+        out = rynn_call("/locate", {"image_b64": b64_jpg(ext), "description": desc})
         box = out.get("box")
         if not isinstance(box, list) or len(box) != 4:
             return {"ok": False, "error": f"locate failed for {desc!r}"}
         u = 0.5 * (box[0] + box[2])
         v = 0.5 * (box[1] + box[3])
-        p = self.pixel_to_base(u, v, st)
+        p = self.pixel_to_base_ext(u, v)
         if p is None:
             return {"ok": False, "error": "ray/table intersection failed"}
         return {"ok": True, "box_px": box, "xy_mm": [round(p[0] * 1000, 1), round(p[1] * 1000, 1)],
