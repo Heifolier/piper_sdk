@@ -226,11 +226,20 @@ class SafetyLimits:
         return float(timeout_s)
 
     def in_workspace(self, pose: Sequence[float]) -> bool:
-        """目标位姿是否在工作空间盒内。"""
+        """目标位姿是否在工作空间盒内 **且** 夹爪 TCP 不撞桌面。
+
+        平滑路径（robot/smooth.py）逐点校验时只调用本函数，因此 TCP 防撞必须
+        放在这里，否则平滑运动可以绕过 check_pose_target 里的 TCP 检查。
+        """
         for axis, idx in (("x", 0), ("y", 1), ("z", 2)):
             lo, hi = self.workspace_mm[axis]
             if not (lo <= float(pose[idx]) <= hi):
                 return False
+        try:
+            if self.tcp_z(pose) < self.tcp_clearance_mm:
+                return False
+        except Exception:  # noqa: BLE001 - 姿态非法时按不安全处理
+            return False
         return True
 
     def check_pose_target(self, current_pose: Sequence[float],
