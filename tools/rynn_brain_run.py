@@ -94,7 +94,7 @@ def main() -> int:
     os.environ.setdefault("PIPER_RYNN_DESCRIPTION", a.objects)
 
     provider = make_piper_real_benchmark()
-    base_task = make_task(0)
+    base_task = provider.tasks[0]
     try:                                  # pydantic 模型
         task = base_task.model_copy(update={"instruction": a.task})
     except Exception:                     # 普通 dataclass / 其它
@@ -106,13 +106,17 @@ def main() -> int:
     ep = a.episode_id or f"rynn-{int(time.time())}"
     log: dict = {"episode": ep, "task": a.task, "steps": [], "ok": False}
     print("== 启动 episode ==", flush=True)
-    start = provider.start(task, ep)
+    from pathlib import Path as _P
+    ep_dir = _P("/home/wjh/handeye_calibration/debug/rynn_brain") / ep
+    ep_dir.mkdir(parents=True, exist_ok=True)
+    adapter = provider.create_adapter(ep_dir, None)
+    start = adapter.start(task, ep)
     print("start:", json.dumps(getattr(start, "observation", None) and
                                getattr(start.observation, "native", {}), ensure_ascii=False)[:300],
           flush=True)
 
     # 取第一帧图给大脑
-    frame = provider.cam.read(timeout=3.0)
+    frame = adapter.cam.read(timeout=3.0)
     if frame is None:
         print("相机无帧"); return 2
     bgr0 = frame[0]
@@ -143,7 +147,7 @@ def main() -> int:
     for i, prim in enumerate(seq):
         try:
             action = SimpleNamespace(primitive=prim, step_index=i)
-            res = provider.step(action)
+            res = adapter.step(action)
             native = getattr(getattr(res, "observation", None), "native", {})
             log["steps"].append({"i": i, "primitive": prim,
                                  "terminated": getattr(res, "terminated", None),
@@ -159,7 +163,7 @@ def main() -> int:
             break
 
     try:
-        provider.stop(SimpleNamespace(episode_id=ep, step_index=len(seq), reason="done"))
+        adapter.stop(SimpleNamespace(episode_id=ep, step_index=len(seq), reason="done"))
     except Exception:
         pass
     out = Path("/home/wjh/handeye_calibration/debug/rynn_brain")
