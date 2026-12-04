@@ -189,6 +189,15 @@ def load_handeye(path: str | Path = "results/handeye.yaml",
     path = Path(path)
     with open(path, "r", encoding="utf-8") as fh:
         data = yaml.safe_load(fh)
+    # 安全校验：标定文件必须属于当前机器（防止误用另一台臂的标定导致危险运动）。
+    import os as _os
+    _meta = data.get("meta") or {}
+    _sess = str(_meta.get("session") or "")
+    _home = str(__import__("pathlib").Path.home())
+    if _sess and _home not in _sess and _os.environ.get("PIPER_ALLOW_FOREIGN_CALIB") != "1":
+        raise RuntimeError(
+            "手眼标定文件似乎属于另一台机器：" + _sess + "（当前 " + _home + "）。"
+            "请使用本机重新标定，或设置 PIPER_ALLOW_FOREIGN_CALIB=1 强制放行（危险）")
     chosen = method or data.get("best_method")
     methods = data.get("methods") or {}
     if chosen not in methods:
