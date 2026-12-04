@@ -184,7 +184,6 @@ def main() -> int:
     time.sleep(1.0)
 
     grabber = WristGrabber(a.wrist_serial)
-    wr_w.consumers.append(wr_w)
     grabber.consumers.append(wr_w)
     grabber.start()
     time.sleep(1.0)
