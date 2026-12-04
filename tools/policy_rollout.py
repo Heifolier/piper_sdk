@@ -188,6 +188,8 @@ def main() -> int:
     ap.add_argument("--instruction", default="put the medicine box into the basket")
     ap.add_argument("--out-dir", default="/home/wjh/handeye_calibration/debug/policy_zs")
     ap.add_argument("--dry-run", action="store_true", help="只推理+解码，不动机械臂")
+    ap.add_argument("--pace-scale", type=float, default=0.0,
+                    help="动作频率补偿系数；0=自动(按实测执行周期)，1=不放大")
     ap.add_argument("--wrist-serial", default="CC1Z862006E")
     ap.add_argument("--ext-serial", default="CC1V862001H")
     a = ap.parse_args()
@@ -259,7 +261,10 @@ def main() -> int:
                 log["ok"] = False
                 break
             # 控制频率补偿：策略按 ~15Hz；我们执行更慢时按实际周期放大增量
-            pace = float(np.clip(15.0 * _last_dt, 1.0, 6.0)) if _last_dt else 1.0
+            if a.pace_scale > 0:
+                pace = a.pace_scale
+            else:
+                pace = float(np.clip(15.0 * _last_dt, 1.0, 6.0)) if _last_dt else 1.0
             actions = droid_adapter.decode_droid_actions(chunk, pace_scale=pace)
             # 把单步"合成旋转"压到 1.5° 以内，避免逼近关节硬件限位
             for _a in actions:
