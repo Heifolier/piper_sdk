@@ -81,6 +81,8 @@ def main() -> int:
     ap.add_argument("--task", default="put the two medicine boxes into the basket")
     ap.add_argument("--objects", default="the white medicine box")
     ap.add_argument("--max-steps", type=int, default=12)
+    ap.add_argument("--vla-loop", action="store_true",
+                    help="纯 VLA 架构：大脑给 prompt -> π0.5 执行 -> 再问大脑（不用几何感知）")
     ap.add_argument("--no-vla", action="store_true",
                     help="计划里不插入 vla_step（π0.5 零样本会乱动，先保任务成功率）")
     ap.add_argument("--episode-id", default="")
@@ -116,6 +118,55 @@ def main() -> int:
     print("start:", json.dumps(getattr(start, "observation", None) and
                                getattr(start.observation, "native", {}), ensure_ascii=False)[:300],
           flush=True)
+
+    if a.vla_loop:
+        # ---------------- 纯 VLA 架构：大脑 prompt -> π0.5 执行 -> 观察 ----------------
+        print("== 纯 VLA 循环（大脑 prompt → π0.5 → 执行 → 再问大脑）==", flush=True)
+        import os as _os
+        for i in range(a.max_steps):
+            frame = adapter.cam.read(timeout=3.0)
+            if frame is None:
+                print("相机无帧"); break
+            bgr = frame[0]
+            # 大脑：给定任务与当前画面，给出"下一步子目标"作为 prompt
+            question = (f"You control a robot arm above a table. Overall task: {a.task}. "
+                        "Look at the image and give the NEXT single sub-goal as one short "
+                        "imperative sentence (e.g. 'move towards the medicine box').")
+            out = rynn_call("/ask", {"image_b64": b64_of(bgr), "question": question,
+                                     "max_new_tokens": 64})
+            prompt = (out.get("text") or "").strip().split("\n")[0][:120]
+            if not prompt:
+                prompt = a.task
+            print(f"[{i}] 大脑 prompt: {prompt}", flush=True)
+            try:
+                action = SimpleNamespace(primitive="vla_step", step_index=i,
+                                         data={"primitive": "vla_step", "prompt": prompt})
+                res = adapter.step(action)
+                obs = getattr(res, "observation", None)
+                nat = getattr(obs, "data", {}) or {}
+                log["steps"].append({"i": i, "primitive": "vla_step", "prompt": prompt,
+                                     "terminated": getattr(res, "terminated", False),
+                                     "arm": nat.get("arm")})
+                print(f"     π0.5 执行后: {json.dumps(nat.get('arm', {}), ensure_ascii=False)[:200]}",
+                      flush=True)
+                if getattr(res, "terminated", False):
+                    break
+            except Exception as exc:  # noqa: BLE001
+                print(f"     vla_step 失败: {str(exc)[:160]}", flush=True)
+                log["steps"].append({"i": i, "error": str(exc)[:300]})
+                break
+        try:
+            adapter.stop(SimpleNamespace(episode_id=ep, step_index=len(log["steps"]),
+                                         reason="vla-loop-done"))
+        except Exception:
+            pass
+        out_dir = Path("/home/wjh/handeye_calibration/debug/rynn_brain")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{ep}.json").write_text(
+            json.dumps(log, ensure_ascii=False, indent=1, default=str))
+        print("完成:", json.dumps({"steps": len(log["steps"]),
+                                   "log": str(out_dir / (ep + '.json'))}, ensure_ascii=False))
+        return 0
 
     # 取第一帧图给大脑
     frame = adapter.cam.read(timeout=3.0)
