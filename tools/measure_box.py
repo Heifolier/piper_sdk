@@ -81,7 +81,9 @@ def main() -> int:
 
     # 只看近处（相机系距离）+ 板面上方合理高度
     near = np.linalg.norm(pts_C, axis=1) < args.max_dist_m
-    mask = near & (pts_G[:, 2] > args.min_height_mm / 1000.0) & (pts_G[:, 2] < args.max_height_mm / 1000.0)
+    # 限定在标定板附近（板系坐标窗口），排除桌面/背景
+    in_window = ((np.abs(pts_G[:, 0] - 0.135) < 0.22) & (np.abs(pts_G[:, 1] - 0.090) < 0.18))
+    mask = near & in_window & (pts_G[:, 2] > args.min_height_mm / 1000.0) & (pts_G[:, 2] < args.max_height_mm / 1000.0)
     cand = pts_G[mask]
     # 取最大簇：以中位点为中心，迭代收缩
     obj = cand
