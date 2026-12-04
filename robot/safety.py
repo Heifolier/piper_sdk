@@ -77,6 +77,10 @@ class SafetyLimits:
     joint_limits_deg: tuple[tuple[float, float], ...]
     max_step_mm: float = 30.0
     max_step_deg: float = 10.0
+    # 工具末端（夹爪中心）相对法兰的偏移（末端系，mm）。用于 TCP 防撞检查。
+    tcp_offset_mm: tuple[float, float, float] = (-22.3, 33.2, 109.2)
+    # TCP 允许的最低基座 z（mm）：低于该值视为会撞桌面/棋盘。
+    tcp_clearance_mm: float = 5.0
     # 位置伺服专用上限：仅 move_pose_servo 使用（它必须先通过整路径校验）
     max_step_mm_servo: float = 380.0
     max_step_deg_servo: float = 90.0
@@ -116,6 +120,8 @@ class SafetyLimits:
         arm = cfg.get("arm", {})
         g = cfg.get("gripper", {})
 
+        tcp_off = lim.get("tcp_offset_mm", (-22.3, 33.2, 109.2))
+        tcp_clr = float(lim.get("tcp_clearance_mm", 5.0))
         ws_raw = lim.get("workspace_mm", {})
         workspace = {}
         for axis in ("x", "y", "z"):
@@ -136,6 +142,8 @@ class SafetyLimits:
         )
         limits = cls(
             workspace_mm=workspace,
+            tcp_offset_mm=tuple(float(v) for v in tcp_off),
+            tcp_clearance_mm=tcp_clr,
             joint_limits_deg=joints,
             max_step_mm=float(lim.get("max_step_mm", 30.0)),
             max_step_deg=float(lim.get("max_step_deg", 10.0)),
@@ -235,6 +243,13 @@ class SafetyLimits:
                 "目标位姿超出工作空间盒: "
                 f"x={target_pose[0]:.1f} y={target_pose[1]:.1f} z={target_pose[2]:.1f} "
                 f"（盒 {self.workspace_mm['x']}/{self.workspace_mm['y']}/{self.workspace_mm['z']}）")
+        # TCP 防撞：把法兰目标加上工具偏移（按目标姿态旋转）得到夹爪中心，要求其 z
+        # 不低于 tcp_clearance_mm，否则拒绝（防止夹爪插进桌面/棋盘）。
+        tcp_z = self.tcp_z(target_pose)
+        if tcp_z < self.tcp_clearance_mm:
+            raise MotionSafetyError(
+                f"夹爪 TCP 目标 z={tcp_z:.1f}mm 低于安全下限 {self.tcp_clearance_mm:.1f}mm"
+                "（会撞桌面/棋盘），拒绝执行")
         dp, dr = pose_delta(current_pose, target_pose)
         if dp > self.max_step_mm:
             raise MotionSafetyError(
@@ -243,6 +258,21 @@ class SafetyLimits:
             raise MotionSafetyError(
                 f"单次姿态变化 {dr:.2f}° 超过上限 {self.max_step_deg}°")
         return dp, dr
+
+    def tcp_z(self, pose: Sequence[float]) -> float:
+        """按目标姿态把工具偏移旋转到基座系，返回夹爪中心的基座 z（mm）。"""
+        import numpy as _np
+
+        rx, ry, rz = [math.radians(float(v)) for v in pose[3:6]]
+        Rx = _np.array([[1, 0, 0], [0, math.cos(rx), -math.sin(rx)],
+                        [0, math.sin(rx), math.cos(rx)]])
+        Ry = _np.array([[math.cos(ry), 0, math.sin(ry)], [0, 1, 0],
+                        [-math.sin(ry), 0, math.cos(ry)]])
+        Rz = _np.array([[math.cos(rz), -math.sin(rz), 0], [math.sin(rz), math.cos(rz), 0],
+                        [0, 0, 1]])
+        R = Rz @ Ry @ Rx
+        off = _np.asarray(self.tcp_offset_mm, dtype=float)
+        return float(pose[2] + (R @ off)[2])
 
     def check_joint_target(self, current_joints: Sequence[float],
                            target_joints: Sequence[float]) -> tuple[float, ...]:

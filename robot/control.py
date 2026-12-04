@@ -125,11 +125,11 @@ class PiperCommander:
         self.close(standby=False)
         raise RuntimeError(f"PiPER（{self.can}）3s 内未收到任何反馈帧")
 
-    def close(self, standby: bool = True) -> None:
+    def close(self, standby: bool = False) -> None:
         """停止指令流 → 回待机（默认）→ 断开 CAN。幂等，清理路径不抛异常。"""
         if self._stream is not None:
             self._stream.stop()
-        if standby and self._enabled and not self.dry_run:
+        if standby and self._enabled and not self.dry_run:  # 显式要求才失能
             try:
                 self.standby()
             except Exception:  # noqa: BLE001
@@ -151,7 +151,8 @@ class PiperCommander:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self.close(standby=True)
+        # 安全：退出时保持电机使能（失能会让机械臂因重力掉下来）
+        self.close(standby=False)
 
     # ================= 只读状态 =================
     def read_state(self) -> Optional[ArmState]:
@@ -366,13 +367,33 @@ class PiperCommander:
         self._last_cmd_s = now
 
     def _abort(self, reason: str) -> None:
-        """异常统一处理：停流 → 回待机 → 标记中止（后续运动全部拒绝）。"""
+        """异常统一处理：停流 → **保持使能原地不动** → 标记中止。
+
+        重要：绝不在这里调用 standby()。standby 会把 ctrl_mode 置 0x00（电机失能），
+        机械臂在高位会因重力直接掉到桌面（现场已发生事故）。这里改为把当前实测位姿
+        作为零速目标重新下发，电机保持使能、原地不动。
+        """
         self._stop_stream()
-        print(f"[中止] {reason} → 回待机 MotionCtrl_2(0x00,...)", flush=True)
+        print(f"[中止] {reason} → 保持使能原地不动（不再失能，防掉臂）", flush=True)
         try:
-            self.standby()
+            self._hold_current_pose()
         finally:
             self._aborted = True
+
+    def _hold_current_pose(self) -> None:
+        """异常/中断后原地保持：保持 CAN 使能并把当前实测位姿作为零速目标。"""
+        if self.dry_run or not self._connected or self._piper is None:
+            return
+        st = self._sampler.read() if self._sampler is not None else None
+        if st is None:
+            return
+        try:
+            self._send_motionctrl(_CTRL_CAN, _MOVE_P, 0)
+            pose = st.pose()
+            for _ in range(3):
+                self._send_endpose(pose)
+        except Exception:  # noqa: BLE001 - 保持失败也不能再抛
+            pass
 
     # ================= 运动接口 =================
     def hold(self, reference: Optional[ArmState | Sequence[float]] = None,
