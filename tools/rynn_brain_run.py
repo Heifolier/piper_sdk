@@ -94,7 +94,7 @@ def main() -> int:
     os.environ.setdefault("PIPER_RYNN_DESCRIPTION", a.objects)
 
     provider = make_piper_real_benchmark()
-    base_task = provider.tasks[0]
+    base_task = provider.tasks()[0]
     try:                                  # pydantic 模型
         task = base_task.model_copy(update={"instruction": a.task})
     except Exception:                     # 普通 dataclass / 其它
