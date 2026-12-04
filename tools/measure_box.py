@@ -28,6 +28,8 @@ def main() -> int:
                     help="高于板面多少 mm 才算物体")
     ap.add_argument("--max-height-mm", type=float, default=150.0)
     ap.add_argument("--step", type=int, default=2, help="深度采样步长（像素）")
+    ap.add_argument("--max-dist-m", type=float, default=0.6, help="只看相机前方多远内的点")
+    ap.add_argument("--cluster-radius-mm", type=float, default=120.0)
     ap.add_argument("--save", default=str(ROOT / "debug" / "measure_box.jpg"))
     args = ap.parse_args()
 
@@ -77,8 +79,21 @@ def main() -> int:
     T_GB = np.linalg.inv(T_BG)
     pts_G = (T_GB[:3, :3] @ pts_B.T).T + T_GB[:3, 3]
 
-    mask = (pts_G[:, 2] > args.min_height_mm / 1000.0) & (pts_G[:, 2] < args.max_height_mm / 1000.0)
-    obj = pts_G[mask]
+    # 只看近处（相机系距离）+ 板面上方合理高度
+    near = np.linalg.norm(pts_C, axis=1) < args.max_dist_m
+    mask = near & (pts_G[:, 2] > args.min_height_mm / 1000.0) & (pts_G[:, 2] < args.max_height_mm / 1000.0)
+    cand = pts_G[mask]
+    # 取最大簇：以中位点为中心，迭代收缩
+    obj = cand
+    for _ in range(3):
+        if len(obj) < 100:
+            break
+        c = np.median(obj, axis=0)
+        d = np.linalg.norm(obj - c, axis=1)
+        keep = d < args.cluster_radius_mm / 1000.0
+        if keep.sum() < 100:
+            break
+        obj = obj[keep]
     print("[measure] 深度有效比 %.1f%%，平面以上点 %d 个" % (
         100.0 * valid.mean(), len(obj)))
     if len(obj) < 100:
