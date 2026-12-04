@@ -56,6 +56,8 @@ def main() -> int:
                     help="深度无效时用棋盘平面反算物体位置（只需彩色+手眼）")
     ap.add_argument("--board-grasp-mm", type=float, default=20.0,
                     help="棋盘兜底模式下，抓取点在棋盘平面上方多少 mm")
+    ap.add_argument("--effort", type=int, default=400,
+                    help="合夹爪力度(默认 400；纸盒等易损物体建议 200~400，硬物可 800)")
     ap.add_argument("--plane-z-mm", type=float, default=None,
                     help="手动指定桌面平面高度(mm,基座系)：深度无效时用该平面反算（推荐 0）")
     ap.add_argument("--snapshot", action="store_true", help="只拍一张图（用于选像素）")
@@ -236,7 +238,7 @@ def main() -> int:
         cmd.move_pose_servo(*pose_grasp, speed_percent=max(5, args.speed - 4))
         print("[grasp] 合夹爪 ...（夹到物体时到不了 0mm，超时属正常）")
         try:
-            cmd.gripper(0.0, effort=900)
+            cmd.gripper(0.0, effort=args.effort)
         except Exception as exc:  # noqa: BLE001
             print("[grasp] 夹爪未到目标位置（可能已夹住物体）: " + str(exc)[:80])
         import time as _t
