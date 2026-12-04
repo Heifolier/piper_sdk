@@ -65,7 +65,7 @@ class System2:
         if not key:
             raise RuntimeError("缺少 DEEPSEEK_API_KEY（source ~/.config/roborsi/deepseek.env）")
         self.client = OpenAI(api_key=key, base_url=base, timeout=timeout)
-        self.model = model or os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
+        self.model = model or os.environ.get("S2_MODEL", "deepseek-chat")
         self.calls = 0
         self.in_tokens = 0
         self.out_tokens = 0
@@ -87,7 +87,7 @@ class System2:
                 ]},
             ],
             temperature=0.0,
-            max_tokens=200,
+            max_tokens=400,
         )
         self.calls += 1
         if getattr(resp, "usage", None):
